@@ -12,6 +12,7 @@ type Menu = {
   logo: string;
   coverOn: boolean;
   tiles: boolean;
+  dots: boolean;
   priceMode: "dish" | "total";
   align: "center" | "left";
   textSize: number;
@@ -52,6 +53,7 @@ const EMPTY: Menu = {
   logo: "",
   coverOn: false,
   tiles: true,
+  dots: true,
   priceMode: "dish",
   align: "center",
   textSize: 1,
@@ -263,7 +265,7 @@ function ContentPage({ m, table = "" }: { m: Menu; table?: string }) {
                 <div key={j} className="mb-[3.5mm] last:mb-0" style={{ zoom: m.dishSize }}>
                   <div className="flex items-baseline gap-[2mm] text-[4.4mm] font-semibold">
                     <span>{it.name}</span>
-                    <span className="flex-1 translate-y-[-0.8mm] border-b-[0.6mm] border-dotted border-ink/55" />
+                    <span className={`flex-1 translate-y-[-0.8mm] ${m.dots ? "border-b-[0.6mm] border-dotted border-ink/55" : ""}`} />
                     {!total && <span className="tabular-nums">{formatPrice(it.price)}</span>}
                   </div>
                   {it.desc && <p className="mt-[0.5mm] text-[3.7mm] font-light italic text-ink/75">{it.desc}</p>}
@@ -1071,6 +1073,10 @@ export default function Editor() {
                 <SizePicker name="dishSize" value={m.dishSize} onChange={(v) => set("dishSize", v)} />
                 <p className="text-sm text-ink/65">Si somma al testo generale. {sizeName(m.dishSize)}.</p>
               </fieldset>
+              <label className="flex cursor-pointer items-center gap-3">
+                <input type="checkbox" className="size-5 accent-mare" checked={m.dots} onChange={(e) => set("dots", e.target.checked)} />
+                <span className="font-semibold">Puntini tra piatto e prezzo</span>
+              </label>
               <label className="flex cursor-pointer items-center gap-3">
                 <input type="checkbox" className="size-5 accent-mare" checked={m.tiles} onChange={(e) => set("tiles", e.target.checked)} />
                 <span className="font-semibold">Bordi con piastrelle</span>
