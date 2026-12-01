@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { flushSync } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { Layer, Line, Rect, Shape as KShape, Stage, Text, Transformer } from "react-konva";
 import type Konva from "konva";
 
@@ -637,6 +637,16 @@ export default function CanvasEditor() {
   // Estilo completo de un texto copiado (para «Copiar estilo» / «Aplicar estilo»)
   const [styleClip, setStyleClip] = useState<Partial<Extract<El, { type: "text" }>> | null>(null);
   const [fontOpen, setFontOpen] = useState(false);
+  const [fontPos, setFontPos] = useState<{ left: number; top: number } | null>(null); // dónde se pinta la lista de letras (coordenadas de la ventana)
+  // La lista se cierra al pulsar fuera de ella y de su botón
+  useEffect(() => {
+    if (!fontOpen) return;
+    const close = (e: MouseEvent) => {
+      if (!(e.target as Element).closest?.("[data-font-pop],[data-font-btn]")) setFontOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [fontOpen]);
   // Capas: arrastrar una fila (mantener pulsado y mover) la lleva a otro nivel. to = posición en la lista sin la fila arrastrada
   const [layerDrag, setLayerDrag] = useState<{ id: string; to: number; dy: number; h: number } | null>(null); // dy: cuánto se ha movido el puntero; h: alto de fila + hueco
   const layerPress = useRef<{ id: string; y: number; moved: boolean } | null>(null);
@@ -1328,16 +1338,19 @@ export default function CanvasEditor() {
   const barBtn = `glow grid size-9 shrink-0 place-items-center rounded-lg text-ink/80 hover:bg-laguna/30 ${focus}`;
   const barOn = "bg-laguna/40 text-ink";
   const stepSize = (k: number) => tx && putSel(isText, { fontSize: Math.max(2, Math.round((tx.fontSize + k) * 10) / 10) });
-  const textBar = tx && !editing && (
-    <div className="relative flex min-w-0 flex-1 items-end justify-center self-stretch">
+  // También mientras se escribe sobre la hoja (con todo el texto seleccionado al añadirlo): los botones no le quitan el
+  // foco a la caja de texto (mousedown sin efecto por defecto), así que se puede seguir escribiendo después de dar formato
+  const textBar = tx && (
+    <div className="relative flex min-w-0 flex-1 items-end justify-center self-stretch"
+      onMouseDown={(e) => { if ((e.target as Element).closest("button")) e.preventDefault(); }}>
       {/* Pestaña: borde degradado arriba y a los lados; abajo se funde con la línea degradada de la cabecera */}
       <div role="toolbar" aria-label={tr("Testo")} className="ring-grad ring-grad-open relative flex items-center gap-1.5 rounded-t-2xl px-4 pt-2.5 pb-3"
         onKeyDown={(e) => e.key === "Escape" && fontOpen && (e.stopPropagation(), setFontOpen(false))}>
         {/* Curvas hacia fuera en las esquinas de abajo: los lados de la pestaña se funden con la línea de la cabecera */}
         <svg aria-hidden viewBox="0 0 14 13" className="pointer-events-none absolute bottom-0 -left-3 h-[13px] w-[14px] overflow-visible"><path d="M13 0 A12 12 0 0 1 1 12" fill="none" stroke="#13398f" strokeWidth="2" /></svg>
         <svg aria-hidden viewBox="0 0 14 13" className="pointer-events-none absolute -right-3 bottom-0 h-[13px] w-[14px] overflow-visible"><path d="M1 0 A12 12 0 0 0 13 12" fill="none" stroke="#56c2ff" strokeWidth="2" /></svg>
-        <button type="button" aria-haspopup="true" aria-expanded={fontOpen} title={tr("Carattere")} className={`glow flex h-9 w-36 shrink-0 items-center justify-between gap-1 rounded-lg border border-laguna px-2.5 text-[15px] hover:bg-laguna/30 ${focus}`}
-          style={{ fontFamily: (() => { const f = FONTS.find((x) => x.key === tx.fontFamily); return f ? `var(${f.cssVar}), ${f.fallback}` : undefined; })() }} onClick={() => setFontOpen((o) => !o)}>
+        <button type="button" data-font-btn aria-haspopup="true" aria-expanded={fontOpen} title={tr("Carattere")} className={`glow flex h-9 w-36 shrink-0 items-center justify-between gap-1 rounded-lg border border-laguna px-2.5 text-[15px] hover:bg-laguna/30 ${focus}`}
+          style={{ fontFamily: (() => { const f = FONTS.find((x) => x.key === tx.fontFamily); return f ? `var(${f.cssVar}), ${f.fallback}` : undefined; })() }} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setFontPos({ left: r.left, top: r.bottom + 8 }); setFontOpen((o) => !o); }}>
           <span className="truncate">{FONTS.find((x) => x.key === tx.fontFamily)?.label ?? tx.fontFamily}</span>
           <span aria-hidden className="text-xs text-ink/60">▾</span>
         </button>
@@ -1377,10 +1390,13 @@ export default function CanvasEditor() {
         <Tip label={tr("Copia stile")}><button type="button" aria-label={tr("Copia stile")} className={barBtn} onClick={() => setStyleClip({ fontFamily: tx.fontFamily, fontSize: tx.fontSize, bold: tx.bold, italic: tx.italic, underline: tx.underline, align: tx.align, fill: tx.fill, grad: tx.grad, lineHeight: tx.lineHeight, opacity: tx.opacity })}><Icon d={ICONS.copy} className="size-[18px]" /></button></Tip>
         <Tip label={tr("Applica stile")}><button type="button" aria-label={tr("Applica stile")} disabled={!styleClip} className={`${barBtn} disabled:text-ink/30`} onClick={() => styleClip && putSel(isText, styleClip)}><PaintBrushIcon size={18} weight="fill" aria-hidden /></button></Tip>
       </div>
-      {fontOpen && (
-        <div className="absolute left-1/2 top-full z-40 mt-2 w-60 -translate-x-1/2 rounded-xl border border-laguna/60 bg-surface p-1 shadow-[0_10px_30px_-10px_rgb(14_26_43/0.35)]">
+      {/* Fuera de la cabecera (portal): la cabecera lleva overflow-hidden y recortaba la lista, que se despliega por debajo de ella */}
+      {fontOpen && fontPos && createPortal(
+        <div data-font-pop style={{ left: fontPos.left, top: fontPos.top }} className="fixed z-50 w-60 rounded-xl border border-laguna/60 bg-surface p-1 shadow-[0_10px_30px_-10px_rgb(14_26_43/0.35)]"
+          onMouseDown={(e) => { if ((e.target as Element).closest("button")) e.preventDefault(); }}>
           <FontList value={tx.fontFamily} tr={tr} onPick={(k) => { putSel(isText, { fontFamily: k }); setFontOpen(false); }} />
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );
