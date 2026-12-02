@@ -21,6 +21,8 @@ const ES: Record<string, string> = {
   "Non sono riuscito a completare l'operazione. Prova con una carta più piccola o meno immagini.": "No he podido completar la operación. Prueba con un papel más pequeño o con menos imágenes.",
   "L'archivio non è disponibile su questo browser.": "El archivo no está disponible en este navegador.",
   "Senza nome": "Sin nombre",
+  "Il design precedente è nell'archivio.": "El diseño anterior está en el archivo.",
+  "Nuovo progetto in bianco.": "Proyecto nuevo en blanco.",
   "Non sono riuscito a salvare: forse manca spazio sul dispositivo.": "No he podido guardar: puede que falte espacio en el dispositivo.",
   "Non sono riuscito a eliminarlo.": "No he podido eliminarlo.",
   "Nessun menù trovato: crealo prima nell'editor semplice.": "No se ha encontrado ningún menú: créalo antes en el editor simple.",

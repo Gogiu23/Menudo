@@ -2449,10 +2449,17 @@ export default function Editor() {
                 <ProjectGroup
                   id="free-title" title={t.freeEditor} intro={t.freeIntro} empty={t.freeEmpty}
                   action={
-                    <Link href="/canvas" className={primary}>
-                      <Icon d={ICONS.canvas} />
-                      {t.openFreeEditor}
-                    </Link>
+                    <div className="flex flex-wrap gap-2">
+                      <Link href="/canvas" className={primary}>
+                        <Icon d={ICONS.canvas} />
+                        {t.openFreeEditor}
+                      </Link>
+                      {/* /canvas?new: el editor avanzado guarda en el archivo lo que había en curso y empieza en blanco */}
+                      <Link href="/canvas?new" className={secondary}>
+                        <Icon d={ICONS.plus} />
+                        {t.newProject}
+                      </Link>
+                    </div>
                   }
                   items={[
                     ...(freeDoc && !q ? [<FreeCard key="current" doc={freeDoc} title={t.inProgress} note={t.autosave} href="/canvas" label={t.openFreeEditor} />] : []),

@@ -994,6 +994,47 @@ export default function CanvasEditor() {
     goPage(0);
     setArchiveMsg(lang === "es" ? `Abierto «${d.name}».` : `Aperto «${d.name}».`);
   };
+  // Desde la página principal: /canvas?new empieza un proyecto en blanco. Lo que había en curso se guarda antes en el archivo
+  // (con el nombre de su texto más grande) para no perderlo, salvo que esté vacío o ya esté guardado tal cual
+  useEffect(() => {
+    if (!new URLSearchParams(location.search).has("new")) return;
+    history.replaceState(null, "", location.pathname); // fuera de la URL ya: así un recargo no vuelve a vaciarlo
+    const blank = hist.pages.length === 1 && hist.pages[0].every((e) => e.type === "text" && e.text === "Menù");
+    const start = (saved: boolean) => {
+      setPaper("A4");
+      setCopies(1);
+      setTables([]);
+      setBg(PAPER_WHITE);
+      setBgGrad(undefined);
+      setPages(() => [starter()]);
+      setDocId(uid());
+      goPage(0);
+      setArchiveMsg(saved ? tr("Il design precedente è nell'archivio.") : tr("Nuovo progetto in bianco."));
+    };
+    if (blank) return start(false);
+    (async () => {
+      let saved = false;
+      try {
+        const now = JSON.stringify(hist.pages);
+        const all = await designs.list();
+        if (!all.some((d) => JSON.stringify(d.doc.pages) === now)) {
+          // Nombre: el texto más grande (normalmente el título); a igual tamaño, el primero
+          const title = hist.pages.flat().reduce<Extract<El, { type: "text" }> | null>((best, e) => (e.type === "text" && e.text.trim() && (!best || e.fontSize > best.fontSize) ? e : best), null);
+          const name = (title?.text.trim().split("\n")[0] ?? tr("Senza nome")).slice(0, 40);
+          await designs.save({ id: uid(), name, savedAt: Date.now(), doc: { paper, copies, pages: hist.pages, tables, bg, bgGrad } });
+          saved = true;
+        } else saved = true; // ya estaba guardado
+        await refreshSaved();
+      } catch {
+        // Sin archivo (modo privado, sin espacio…): no se empieza en blanco, porque el autoguardado sobrescribiría el trabajo en curso
+        setArchiveMsg(tr("Non sono riuscito a salvare: forse manca spazio sul dispositivo."));
+        return;
+      }
+      start(saved);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- solo al llegar con ?new (las funciones cambian en cada render)
+  }, []);
+
   // Desde la página principal: /canvas?design=<id> abre ese diseño guardado (y se quita de la URL para no repetirlo)
   useEffect(() => {
     const id = new URLSearchParams(location.search).get("design");
