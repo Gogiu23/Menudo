@@ -10,7 +10,7 @@ import type Konva from "konva";
    Fase 2: panel de propiedades completo y panel de capas (orden, ocultar, bloquear, duplicar).
    Todas las medidas del modelo están en mm; el Stage se escala para mostrarlas. */
 
-import { common, Copies, COPIES, COPY_NAMES, El, FONTS, FontKey, fontFamily, type FreeDoc, type Link as MenuLink, fontStyleOf, fillGrad, Grad, gradEnd, gradPoints, TRANSPARENT, DARK_PAPER, LEGACY_WHITE, newText, PALETTE, PAPER_WHITE, PAPERS, Paper, SHAPES, ShapeKind, sheetFor, strokeGrad, tilePattern, tileScale, uid } from "./model";
+import { common, Copies, COPIES, COPY_NAMES, El, FONTS, FontKey, fontFamily, type FreeDoc, type Link as MenuLink, fontStyleOf, fillGrad, Grad, gradEnd, gradPoints, TRANSPARENT, LEGACY_WHITE, newText, PALETTE, PAPER_WHITE, PAPERS, Paper, SHAPES, ShapeKind, sheetFor, strokeGrad, tilePattern, tileScale, uid } from "./model";
 import { designs, parts, type Design, type Part } from "./archive";
 import { readClip, writeClip } from "./clipboard";
 import { menuToPages, readSavedMenu } from "./menuTemplate";
@@ -877,16 +877,11 @@ export default function CanvasEditor() {
     const targetW = (w / MM_PER_INCH) * DPI;
     const targetH = (h / MM_PER_INCH) * DPI;
     const k = Math.min(1, Math.sqrt(MAX_PIXELS / (targetW * targetH * n))); // n copias = n veces los píxeles
-    // En modo oscuro la hoja blanca se ve en blanco roto; al exportar o imprimir sale blanco puro
-    const sheet = stage.findOne(".paper") as Konva.Rect | undefined;
-    const screenFill = sheet?.fill();
-    if (sheet && !bgGrad && bg.toLowerCase() === PAPER_WHITE) sheet.fill(PAPER_WHITE);
     tr.visible(false);
     try {
       return { url: stage.toDataURL({ pixelRatio: (targetW * k) / (w * zoom), mimeType: "image/png" }), dpi: Math.round(DPI * k) };
     } finally {
       tr.visible(true);
-      if (sheet && screenFill) sheet.fill(screenFill);
     }
   };
   // La hoja lista para imprimir: la carta repetida en el folio (una sola imagen con 1 copia)
@@ -2164,7 +2159,7 @@ export default function CanvasEditor() {
             }}
           >
             <Layer ref={layerRef}>
-              <Rect name="paper" width={w} height={h} {...fillGrad(dark && !bgGrad && bg.toLowerCase() === PAPER_WHITE ? DARK_PAPER : bg, bgGrad, w, h)} />
+              <Rect name="paper" width={w} height={h} {...fillGrad(bg, bgGrad, w, h)} />
               {(draftEl ? [...els, draftEl] : els).map((el) => {
                 const props = {
                   id: el.id,

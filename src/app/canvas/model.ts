@@ -10,10 +10,9 @@ export const PAPERS: Record<Paper, { w: number; h: number }> = {
 
 // Misma paleta y tipografías que el editor principal (ver globals.css y layout.tsx)
 export const INK = "#173033";
-// La hoja «blanca» (valor por defecto) se ve en blanco roto en el modo oscuro, para que no deslumbre sobre la mesa oscura.
-// Al exportar o imprimir sale siempre blanco puro. LEGACY_WHITE: el blanco roto que se guardó en una versión intermedia.
+// La hoja «blanca» (valor por defecto) se ve blanca también en el modo oscuro: lo que se ve es lo que se imprime.
+// LEGACY_WHITE: el blanco roto que se guardó en versiones intermedias; al abrir un diseño vuelve a ser blanco.
 export const PAPER_WHITE = "#ffffff";
-export const DARK_PAPER = "#e8e6df";
 export const LEGACY_WHITE = "#f9f8f4";
 export const PALETTE = [
   { name: "Inchiostro", hex: INK },
