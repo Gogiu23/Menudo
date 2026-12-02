@@ -13,6 +13,7 @@ import type Konva from "konva";
 import { common, Copies, COPIES, COPY_NAMES, El, FONTS, FontKey, fontFamily, type FreeDoc, type Link as MenuLink, fontStyleOf, fillGrad, Grad, gradEnd, gradPoints, TRANSPARENT, LEGACY_WHITE, newText, PALETTE, PAPER_WHITE, PAPERS, Paper, SHAPES, ShapeKind, sheetFor, strokeGrad, tilePattern, tileScale, uid } from "./model";
 import { designs, parts, type Design, type Part } from "./archive";
 import { readClip, writeClip } from "./clipboard";
+import { askConfirm } from "../confirmDialog";
 import { menuToPages, readSavedMenu } from "./menuTemplate";
 import { Block, Brand, chip, chipOn, focus, Group, ColorRow, GradientControls, Icon, ICONS, iconBtn, input, Num, primary, Range, secondary, Seg, ShapeIcon, Switch } from "./ui";
 import { ArchiveIcon, FilesIcon, ForkKnifeIcon, GridFourIcon, ImageIcon, LayoutIcon, LineSegmentIcon, PaintBrushIcon, PuzzlePieceIcon, RectangleIcon, ShapesIcon, SparkleIcon, StackIcon, TextTIcon, type Icon as PhosphorIcon } from "@phosphor-icons/react";
@@ -830,7 +831,7 @@ export default function CanvasEditor() {
     setSels(copies.map((c) => c.id));
   };
   const removePart = async (p: Part) => {
-    if (!confirm(lang === "es" ? `¿Eliminar «${p.name}» de los complementos?` : `Eliminare «${p.name}» dai complementi?`)) return;
+    if (!(await askConfirm({ message: lang === "es" ? `¿Eliminar «${p.name}» de los complementos?` : `Eliminare «${p.name}» dai complementi?`, confirmLabel: tr("Elimina"), danger: true }))) return;
     await parts.remove(p.id).catch(() => setPartMsg(tr("Non sono riuscito a eliminarlo.")));
     setPartList(await parts.list().catch(() => partList));
   };
@@ -1038,7 +1039,7 @@ export default function CanvasEditor() {
     const name = designName.trim() || tr("Senza nome");
     try {
       const same = saved.find((d) => d.name.toLowerCase() === name.toLowerCase());
-      if (same && !confirm(lang === "es" ? `Ya existe «${same.name}». ¿Quieres reemplazarlo?` : `Esiste già «${same.name}». Sostituirlo?`)) return;
+      if (same && !(await askConfirm({ message: lang === "es" ? `Ya existe «${same.name}». ¿Quieres reemplazarlo?` : `Esiste già «${same.name}». Sostituirlo?`, confirmLabel: tr("Sostituisci"), danger: true }))) return;
       await designs.save({ id: same?.id ?? uid(), name, savedAt: Date.now(), doc: { paper, copies, pages: hist.pages, tables, bg, bgGrad } });
       setDesignName("");
       setArchiveMsg(lang === "es" ? `Guardado «${name}».` : `Salvato «${name}».`);
@@ -1047,8 +1048,8 @@ export default function CanvasEditor() {
       setArchiveMsg(tr("Non sono riuscito a salvare: forse manca spazio sul dispositivo."));
     }
   };
-  const openDesign = (d: Design) => {
-    if (!confirm(lang === "es" ? `¿Abrir «${d.name}»? El trabajo actual sin guardar se perderá.` : `Aprire «${d.name}»? Il lavoro attuale non salvato andrà perso.`)) return;
+  const openDesign = async (d: Design) => {
+    if (!(await askConfirm({ message: lang === "es" ? `¿Abrir «${d.name}»? El trabajo actual sin guardar se perderá.` : `Aprire «${d.name}»? Il lavoro attuale non salvato andrà perso.`, confirmLabel: tr("Apri"), danger: true }))) return;
     setPaper(d.doc.paper);
     setCopies(COPIES.includes(d.doc.copies) ? d.doc.copies : 1);
     setTables(d.doc.tables ?? []);
@@ -1112,14 +1113,14 @@ export default function CanvasEditor() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- solo al llegar con ?design= (openDesign cambia en cada render)
   }, []);
   const removeDesign = async (d: Design) => {
-    if (!confirm(lang === "es" ? `¿Eliminar «${d.name}» del archivo?` : `Eliminare «${d.name}» dall'archivio?`)) return;
+    if (!(await askConfirm({ message: lang === "es" ? `¿Eliminar «${d.name}» del archivo?` : `Eliminare «${d.name}» dall'archivio?`, confirmLabel: tr("Elimina"), danger: true }))) return;
     await designs.remove(d.id).catch(() => setArchiveMsg(tr("Non sono riuscito a eliminarlo.")));
     await refreshSaved();
   };
 
   // Rehace el lienzo a partir de la carta del editor principal; Annulla lo deshace
   // «Convertir en carta»: los textos de esta página pasan a ser la carta del editor normal y quedan enlazados a ella
-  const convertPage = () => {
+  const convertPage = async () => {
     const texts = els.flatMap((e) => (e.type === "text" && e.visible && !e.table ? [{ id: e.id, text: e.text, x: e.x, y: e.y, width: e.width, fontSize: e.fontSize, italic: e.italic }] : []));
     const { menu, links } = convertToMenu(texts, h);
     const dishes = menu.sections.reduce((a, x) => a + x.items.length, 0);
@@ -1127,7 +1128,7 @@ export default function CanvasEditor() {
       setImportMsg(tr("In questa pagina non ci sono testi da convertire."));
       return;
     }
-    if (!confirm(tr("Il menù dell'editor semplice (nome, sezioni e piatti) verrà sostituito da questa pagina. Continuare?"))) return;
+    if (!(await askConfirm({ message: tr("Il menù dell'editor semplice (nome, sezioni e piatti) verrà sostituito da questa pagina. Continuare?"), danger: true }))) return;
     try {
       const free: FreeDoc = { docId, paper, pages: hist.pages, bg, bgGrad, at: Date.now() }; // el guardado lo pone al día con los enlaces
       localStorage.setItem(MENU_KEY, JSON.stringify({ ...(readMenuRaw() ?? {}), ...menu, free }));
@@ -1147,8 +1148,8 @@ export default function CanvasEditor() {
   };
   // La carta del editor normal dibuja otro documento del lienzo: abrirlo aquí (sustituye el actual)
   const otherDoc = menuFree && menuFree.docId !== docId ? menuFree : null;
-  const openMenuDesign = () => {
-    if (!otherDoc || !confirm(tr("Aprire il design del menù dell'editor semplice? Il lavoro attuale verrà sostituito (salvalo prima nell'archivio se ti serve)."))) return;
+  const openMenuDesign = async () => {
+    if (!otherDoc || !(await askConfirm({ message: tr("Aprire il design del menù dell'editor semplice? Il lavoro attuale verrà sostituito (salvalo prima nell'archivio se ti serve)."), confirmLabel: tr("Apri"), danger: true }))) return;
     setPaper(otherDoc.paper);
     setBg(okBg(otherDoc.bg));
     setBgGrad(okGrad(otherDoc.bgGrad));
@@ -1229,6 +1230,7 @@ export default function CanvasEditor() {
   // Suprimir borra el elemento (salvo si se está escribiendo en un campo)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (document.querySelector("dialog[open]")) return; // con un aviso abierto (askConfirm) los atajos del editor no actúan: Esc solo lo cancela
       const t = e.target as HTMLElement;
       // Esc: deja de seleccionar, aunque el foco esté en un campo del panel (se le quita el foco). Escribiendo sobre la hoja, Esc solo cierra la caja
       if (e.key === "Escape" && tool) {
@@ -1953,7 +1955,7 @@ export default function CanvasEditor() {
             <button className={secondary} disabled={busy} onClick={exportPdf}><Icon d={ICONS.download} className="size-4" />PDF</button>
             <button className={secondary} disabled={busy} onClick={exportPng}><Icon d={ICONS.download} className="size-4" />PNG</button>
             <button className={secondary} disabled={busy} onClick={print}><Icon d={ICONS.print} className="size-4" />{tr("Stampa")}</button>
-            <button className={secondary} onClick={() => { if (confirm(tr("Cancellare tutto e ricominciare?"))) { setPages(() => [starter()]); setBg(PAPER_WHITE); setBgGrad(undefined); setDocId(uid()); goPage(0); } }}><Icon d={ICONS.reset} className="size-4" />{tr("Nuovo")}</button>
+            <button className={secondary} onClick={async () => { if (await askConfirm({ message: tr("Cancellare tutto e ricominciare?"), confirmLabel: tr("Cancella tutto"), danger: true })) { setPages(() => [starter()]); setBg(PAPER_WHITE); setBgGrad(undefined); setDocId(uid()); goPage(0); } }}><Icon d={ICONS.reset} className="size-4" />{tr("Nuovo")}</button>
           </div>
           {exportError && <p role="alert" className="rounded-lg bg-sabbia px-3 py-2 text-sm font-semibold">{exportError}</p>}
           {saveError && <p role="alert" className="rounded-lg bg-sabbia px-3 py-2 text-sm font-semibold">{tr("Non c'è spazio per salvare: ci sono troppe immagini. Il lavoro non verrà ripristinato se ricarichi.")}</p>}

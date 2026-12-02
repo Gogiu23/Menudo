@@ -21,6 +21,8 @@ const ES: Record<string, string> = {
   "Non sono riuscito a completare l'operazione. Prova con una carta più piccola o meno immagini.": "No he podido completar la operación. Prueba con un papel más pequeño o con menos imágenes.",
   "L'archivio non è disponibile su questo browser.": "El archivo no está disponible en este navegador.",
   "Senza nome": "Sin nombre",
+  "Sostituisci": "Reemplazar",
+  "Cancella tutto": "Borrar todo",
   "Copia": "Copiar",
   "Incolla": "Pegar",
   "Complementi": "Complementos",

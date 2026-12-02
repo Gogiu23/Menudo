@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import Link from "next/link";
+import { askConfirm } from "./confirmDialog";
 import { formatPrice } from "./price";
 import type { FreeDoc } from "./canvas/model";
 import { FreeSvg } from "./canvas/FreeSvg";
@@ -3018,7 +3019,7 @@ export default function Editor() {
                 <div className="flex flex-wrap items-center gap-2 rounded-xl bg-laguna/25 px-4 py-3 text-sm">
                   <p className="min-w-0 flex-1">{t.freeDesign}</p>
                   <Link href="/canvas" className={`rounded-lg bg-surface px-3 py-1.5 font-semibold ring-1 ring-laguna hover:bg-laguna/30 ${focus}`}>{t.openFree}</Link>
-                  <button className={`rounded-lg px-3 py-1.5 font-semibold hover:bg-laguna/40 ${focus}`} onClick={() => confirm(t.useTemplateAsk) && update({ ...m, free: undefined })}>{t.useTemplate}</button>
+                  <button className={`rounded-lg px-3 py-1.5 font-semibold hover:bg-laguna/40 ${focus}`} onClick={async () => (await askConfirm({ message: t.useTemplateAsk, danger: true })) && update({ ...m, free: undefined })}>{t.useTemplate}</button>
                 </div>
               ) : (
                 overflow && <OverflowWarning />

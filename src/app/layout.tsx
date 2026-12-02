@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Bodoni_Moda, Dancing_Script, Great_Vibes, IBM_Plex_Sans, Lora, Montserrat, Playfair_Display, Titillium_Web } from "next/font/google";
 import "./globals.css";
+import { ConfirmHost } from "./confirmDialog";
 
 // Letra de la interfaz del editor
 const plex = IBM_Plex_Sans({ variable: "--font-plex", subsets: ["latin"], weight: ["400", "500", "600"] });
@@ -48,7 +49,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           }}
         />
       </head>
-      <body className="flex min-h-full flex-col font-sans">{children}</body>
+      <body className="flex min-h-full flex-col font-sans">{children}
+        <ConfirmHost />
+      </body>
     </html>
   );
 }
