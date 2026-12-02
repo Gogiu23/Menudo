@@ -11,10 +11,11 @@ import type Konva from "konva";
    Todas las medidas del modelo están en mm; el Stage se escala para mostrarlas. */
 
 import { common, Copies, COPIES, COPY_NAMES, El, FONTS, FontKey, fontFamily, type FreeDoc, type Link as MenuLink, fontStyleOf, fillGrad, Grad, gradEnd, gradPoints, TRANSPARENT, DARK_PAPER, LEGACY_WHITE, newText, PALETTE, PAPER_WHITE, PAPERS, Paper, SHAPES, ShapeKind, sheetFor, strokeGrad, tilePattern, tileScale, uid } from "./model";
-import { designs, type Design } from "./archive";
+import { designs, parts, type Design, type Part } from "./archive";
+import { readClip, writeClip } from "./clipboard";
 import { menuToPages, readSavedMenu } from "./menuTemplate";
 import { Block, Brand, chip, chipOn, focus, Group, ColorRow, GradientControls, Icon, ICONS, iconBtn, input, Num, primary, Range, secondary, Seg, ShapeIcon, Switch } from "./ui";
-import { ArchiveIcon, FilesIcon, ForkKnifeIcon, GridFourIcon, ImageIcon, LayoutIcon, LineSegmentIcon, PaintBrushIcon, RectangleIcon, ShapesIcon, SparkleIcon, StackIcon, TextTIcon, type Icon as PhosphorIcon } from "@phosphor-icons/react";
+import { ArchiveIcon, FilesIcon, ForkKnifeIcon, GridFourIcon, ImageIcon, LayoutIcon, LineSegmentIcon, PaintBrushIcon, PuzzlePieceIcon, RectangleIcon, ShapesIcon, SparkleIcon, StackIcon, TextTIcon, type Icon as PhosphorIcon } from "@phosphor-icons/react";
 import { Tip } from "./Tip";
 import { applyLast, loadLast, remember, saveLast, type Last } from "./lastUsed";
 import { buildTemplate, cleanMenu } from "./templateBuild";
@@ -58,7 +59,7 @@ function geoOf(t: DrawTool, d: Drag): Geo {
 const ALL_ANCHORS = ["top-left", "top-center", "top-right", "middle-right", "bottom-right", "bottom-center", "bottom-left", "middle-left"];
 
 // Iconos Phosphor del raíl, por sección
-const RAIL_ICONS: Record<string, PhosphorIcon> = { text: TextTIcon, shapes: ShapesIcon, objects: ForkKnifeIcon, images: ImageIcon, ai: SparkleIcon, pages: FilesIcon, sheet: LayoutIcon, layers: StackIcon, archive: ArchiveIcon };
+const RAIL_ICONS: Record<string, PhosphorIcon> = { text: TextTIcon, shapes: ShapesIcon, objects: ForkKnifeIcon, parts: PuzzlePieceIcon, images: ImageIcon, ai: SparkleIcon, pages: FilesIcon, sheet: LayoutIcon, layers: StackIcon, archive: ArchiveIcon };
 
 const label = (e: El, tr: Tr) =>
   e.type === "text" ? e.text.split("\n")[0].slice(0, 24) || tr("Testo") : e.type === "shape" ? tr(SHAPES[e.kind].label) : tr({ rect: "Rettangolo", image: "Immagine", tiles: "Maioliche", line: "Linea" }[e.type]);
@@ -505,6 +506,11 @@ export default function CanvasEditor() {
   const [printSrcs, setPrintSrcs] = useState<string[]>([]);
   const [importMsg, setImportMsg] = useState("");
   const [saved, setSaved] = useState<Design[]>([]);
+  const [partList, setPartList] = useState<Part[]>([]); // biblioteca de complementos (global: vale para todos los proyectos)
+  const [partName, setPartName] = useState("");
+  const [partMsg, setPartMsg] = useState("");
+  const [hasClip, setHasClip] = useState(() => readClip().length > 0);
+  const pasteN = useRef(0); // cuántas veces seguidas se ha pegado lo mismo: cada pegado se desplaza un poco más
   const [designName, setDesignName] = useState("");
   const [archiveMsg, setArchiveMsg] = useState("");
   const { w, h } = PAPERS[paper];
@@ -765,6 +771,69 @@ export default function CanvasEditor() {
     setEls((a) => [...a, ...copies]);
     setSels(copies.map((c) => c.id));
   };
+  // Copiar y pegar, también entre proyectos (el portapapeles va en localStorage)
+  const copySel = () => {
+    if (!selEls.length) return;
+    writeClip(selEls.map((e) => (e.type === "text" ? { ...e, link: undefined } : e) as El)); // lo pegado no queda enlazado a la carta
+    pasteN.current = 0;
+    setHasClip(true);
+  };
+  const cutSel = () => {
+    if (selEls.some((e) => e.locked)) return; // lo bloqueado no se corta
+    copySel();
+    removeSel();
+  };
+  const pasteClip = () => {
+    const clip = cleanPages([readClip()])[0];
+    if (!clip.length) return;
+    pasteN.current += 1;
+    const d = 5 * pasteN.current;
+    const groups = new Map<string, string>();
+    const copies = clip.map((e) => {
+      if (e.group && !groups.has(e.group)) groups.set(e.group, uid());
+      return { ...e, id: uid(), x: e.x + d, y: e.y + d, locked: false, group: e.group && groups.get(e.group) } as El;
+    });
+    setEditing(null);
+    setEls((a) => [...a, ...copies]);
+    setSels(copies.map((c) => c.id));
+  };
+  // Complementos: varias formas (textos, imágenes…) juntas que se guardan para usarlas en cualquier proyecto
+  const savePart = async () => {
+    const layer = layerRef.current;
+    const boxes = layer ? selEls.flatMap((e) => { const b = layer.findOne("#" + e.id)?.getClientRect({ relativeTo: layer }); return b ? [b] : []; }) : [];
+    if (!layer || !boxes.length) return;
+    const x0 = Math.min(...boxes.map((b) => b.x));
+    const y0 = Math.min(...boxes.map((b) => b.y));
+    const x1 = Math.max(...boxes.map((b) => b.x + b.width));
+    const y1 = Math.max(...boxes.map((b) => b.y + b.height));
+    const g = uid(); // al insertarlo se mueve todo junto; «Separa» lo deshace
+    const parts0 = selEls.map((e) => ({ ...e, x: e.x - x0, y: e.y - y0, locked: false, group: g, ...(e.type === "text" ? { link: undefined } : {}) }) as El);
+    const name = partName.trim() || `${tr("Complemento")} ${partList.length + 1}`;
+    try {
+      // Solo se llama desde un manejador de eventos, nunca durante el render
+      // eslint-disable-next-line react-hooks/purity
+      await parts.save({ id: uid(), name, savedAt: Date.now(), w: Math.round((x1 - x0) * 10) / 10, h: Math.round((y1 - y0) * 10) / 10, els: parts0 });
+      setPartName("");
+      setPartMsg(`${tr("Salvato")} «${name}».`);
+      setPartList(await parts.list());
+    } catch {
+      setPartMsg(tr("Non sono riuscito a salvare il complemento: forse manca spazio sul dispositivo."));
+    }
+  };
+  const insertPart = (p: Part) => {
+    const g = uid();
+    const base = cleanPages([p.els])[0];
+    const [ox, oy] = [Math.max(0, (w - p.w) / 2), Math.max(0, (h - p.h) / 2)]; // en el centro de la página
+    const copies = base.map((e) => ({ ...e, id: uid(), x: e.x + ox, y: e.y + oy, locked: false, group: g }) as El);
+    setEditing(null);
+    setEls((a) => [...a, ...copies]);
+    setSels(copies.map((c) => c.id));
+  };
+  const removePart = async (p: Part) => {
+    if (!confirm(lang === "es" ? `¿Eliminar «${p.name}» de los complementos?` : `Eliminare «${p.name}» dai complementi?`)) return;
+    await parts.remove(p.id).catch(() => setPartMsg(tr("Non sono riuscito a eliminarlo.")));
+    setPartList(await parts.list().catch(() => partList));
+  };
   // Alinea la selección entre sí (o con la hoja si es un solo elemento)
   const align = (mode: "l" | "c" | "r" | "t" | "m" | "b") => {
     const layer = layerRef.current!;
@@ -966,6 +1035,7 @@ export default function CanvasEditor() {
   // Archivo de diseños
   useEffect(() => {
     designs.list().then(setSaved, () => setArchiveMsg(tr("L'archivio non è disponibile su questo browser.")));
+    parts.list().then(setPartList, () => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps -- solo al abrir el editor
   }, []);
   const refreshSaved = () => designs.list().then(setSaved);
@@ -1190,6 +1260,9 @@ export default function CanvasEditor() {
         if (k === "a") { e.preventDefault(); setSels(els.filter((x) => x.visible && !x.locked).map((x) => x.id)); }
         if (k === "g" && sels.length) { e.preventDefault(); if (e.shiftKey) ungroup(); else if (sels.length > 1) group(); }
         if (k === "d" && sels.length) { e.preventDefault(); duplicateSel(); }
+        if (k === "c" && sels.length) { e.preventDefault(); copySel(); }
+        if (k === "x" && sels.length) { e.preventDefault(); cutSel(); }
+        if (k === "v") { e.preventDefault(); pasteClip(); }
         return;
       }
       if (/INPUT|TEXTAREA|SELECT/.test(t.tagName)) return;
@@ -1478,6 +1551,9 @@ export default function CanvasEditor() {
       <Block title={tr("Azioni")}>
         <div className="flex flex-wrap gap-1.5">
           <Tip label={tr("Duplica")} hint="Ctrl+D"><button className={iconBtn} aria-label={tr("Duplica")} onClick={duplicateSel}><Icon d={ICONS.copy} className="size-[18px]" /></button></Tip>
+          <Tip label={tr("Copia")} hint="Ctrl+C"><button className={iconBtn} aria-label={tr("Copia")} onClick={copySel}><Icon d={ICONS.clip} className="size-[18px]" /></button></Tip>
+          <Tip label={tr("Incolla")} hint="Ctrl+V"><button className={iconBtn} aria-label={tr("Incolla")} disabled={!hasClip} onClick={pasteClip}><Icon d={ICONS.paste} className="size-[18px]" /></button></Tip>
+          <Tip label={tr("Salva come complemento")} hint={tr("Lo ritrovi in ogni progetto")}><button className={iconBtn} aria-label={tr("Salva come complemento")} onClick={() => { setPanel("parts"); setTab("tools"); }}><Icon d={ICONS.puzzle} className="size-[18px]" /></button></Tip>
           {sels.length > 1 && <Tip label={tr("Raggruppa")} hint={tr("Ctrl+G: si spostano insieme")}><button className={iconBtn} aria-label={tr("Raggruppa")} onClick={group}><Icon d={ICONS.group} className="size-[18px]" /></button></Tip>}
           {selEls.some((x) => x.group) && <Tip label={tr("Separa")} hint={tr("Ctrl+Maiusc+G")}><button className={iconBtn} aria-label={tr("Separa")} onClick={ungroup}><Icon d={ICONS.ungroup} className="size-[18px]" /></button></Tip>}
           <Tip label={tr("Elimina")} hint={tr("Canc")}><button className={iconBtn} aria-label={tr("Elimina")} onClick={removeSel}><Icon d={ICONS.trash} className="size-[18px]" /></button></Tip>
@@ -1633,6 +1709,42 @@ export default function CanvasEditor() {
             </button>
           ))}
         </div>
+      </>
+    ) },
+    { id: "parts", label: tr("Complementi"), hint: tr("Forme unite da riusare nei prossimi progetti"), icon: ICONS.puzzle, body: (
+      <>
+        <p className="text-sm text-ink/70">{tr("Disegna alcune forme, selezionale insieme e salvale qui come complemento: le ritrovi in ogni progetto.")}</p>
+        <div className="space-y-2 rounded-lg bg-laguna/20 p-3">
+          <p className="text-[13px] font-semibold">
+            {sels.length === 0 ? tr("Nessun elemento selezionato") : sels.length === 1 ? tr("1 elemento selezionato") : `${sels.length} ${tr("elementi selezionati")}`}
+          </p>
+          <input className={input} maxLength={40} aria-label={tr("Nome del complemento")} placeholder={tr("Nome del complemento")} value={partName}
+            onChange={(e) => setPartName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && sels.length && savePart()} />
+          <button className={`${primary} w-full`} disabled={!sels.length} onClick={savePart}>
+            <Icon d={ICONS.save} className="size-[18px]" />
+            {tr("Salva la selezione")}
+          </button>
+          {partMsg && <p role="status" className="text-xs text-ink/70">{partMsg}</p>}
+        </div>
+        {partList.length === 0 ? (
+          <p className="text-sm text-ink/70">{tr("Ancora nessun complemento salvato.")}</p>
+        ) : (
+          <ul className="grid grid-cols-2 gap-2">
+            {partList.map((p) => (
+              <li key={p.id} className="lift relative flex flex-col gap-1 rounded-lg bg-surface p-2 ring-1 ring-laguna/60 hover:ring-mare/60">
+                <button type="button" title={`${tr("Inserisci")} «${p.name}»`} aria-label={`${tr("Inserisci")} «${p.name}»`} className={`glow flex h-20 w-full items-center justify-center rounded-md bg-white p-1.5 ${focus}`} onClick={() => insertPart(p)}>
+                  <FreeSvg page={p.els} paper="A4" bg="#ffffff" view={{ x: -1, y: -1, w: Math.max(p.w, 4) + 2, h: Math.max(p.h, 4) + 2 }} />
+                </button>
+                <div className="flex items-center gap-1">
+                  <span className="min-w-0 flex-1 truncate text-[13px] font-semibold" title={p.name}>{p.name}</span>
+                  <button type="button" aria-label={`${tr("Elimina")} «${p.name}»`} title={tr("Elimina")} className="grid size-7 shrink-0 place-items-center rounded-md text-ink/60 hover:bg-laguna/30 hover:text-ink" onClick={() => removePart(p)}>
+                    <Icon d={ICONS.trash} className="size-4" />
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
       </>
     ) },
     { id: "images", label: tr("Immagini"), hint: tr("Foto e loghi"), icon: ICONS.image, body: (
@@ -1943,7 +2055,7 @@ export default function CanvasEditor() {
           <div className="my-auto flex flex-col items-center gap-5">
             {sections.map((s, i) => (
               <Fragment key={s.id}>
-                {i === 5 && <hr className="w-9 border-laguna/60" />}
+                {i === 6 && <hr className="w-9 border-laguna/60" />}
                 <Tip side="right" label={s.label} hint={s.hint}>
                   <button aria-label={s.label} aria-pressed={panel === s.id} onClick={() => setPanel((p) => (p === s.id ? "" : s.id))}
                     className={`glow grid size-12 place-items-center rounded-full transition-all ${focus} ${panel === s.id ? "bg-brand text-white shadow-md" : "text-ink/65 hover:bg-laguna/30 hover:text-ink"}`}>

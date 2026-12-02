@@ -138,15 +138,17 @@ function ElSvg({ el, uid, table }: { el: El; uid: string; table?: string }) {
 }
 
 /** Una página del diseño libre. Ocupa todo el ancho y alto de su caja (viewBox en mm del papel).
- *  table: texto de los números de mesa de esta copia (sin él se ve el marcador tenue, como en el lienzo). */
-export function FreeSvg({ page, paper, bg, bgGrad, table, className }: { page: El[]; paper: Paper; bg: string; bgGrad?: Grad; table?: string; className?: string }) {
+ *  table: texto de los números de mesa de esta copia (sin él se ve el marcador tenue, como en el lienzo).
+ *  view: dibuja solo ese trozo (en mm) y sin color de hoja: miniaturas de complementos.
+ */
+export function FreeSvg({ page, paper, bg, bgGrad, table, view, className }: { page: El[]; paper: Paper; bg: string; bgGrad?: Grad; table?: string; view?: { x: number; y: number; w: number; h: number }; className?: string }) {
   useFontsTick();
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const { w, h } = PAPERS[paper];
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMidYMid meet" className={className} style={{ display: "block", width: "100%", height: "100%" }} aria-hidden>
-      {bgGrad && <defs><LinearGrad id={`${id}bg`} color={bg} g={bgGrad} w={w} h={h} /></defs>}
-      <rect width={w} height={h} fill={bgGrad ? `url(#${id}bg)` : bg} />
+    <svg viewBox={view ? `${view.x} ${view.y} ${view.w} ${view.h}` : `0 0 ${w} ${h}`} preserveAspectRatio="xMidYMid meet" className={className} style={{ display: "block", width: "100%", height: "100%" }} aria-hidden>
+      {!view && bgGrad && <defs><LinearGrad id={`${id}bg`} color={bg} g={bgGrad} w={w} h={h} /></defs>}
+      {!view && <rect width={w} height={h} fill={bgGrad ? `url(#${id}bg)` : bg} />}
       {page.map((el, i) =>
         el.visible ? (
           <g key={el.id} transform={`translate(${el.x} ${el.y})${el.rotation ? ` rotate(${el.rotation})` : ""}`} opacity={el.type === "text" && el.table && table !== undefined ? 1 : el.opacity}>
