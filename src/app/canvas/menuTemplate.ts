@@ -1,14 +1,13 @@
 import Konva from "konva";
 import { formatPrice } from "../price";
-import { common, El, FONTS, FontKey, fontFamily, fontStyleOf, INK, PAPERS, Paper, uid, type Link } from "./model";
+import { common, El, FONTS, FontKey, fontFamily, fontStyleOf, INK, PAPERS, Paper, uid, type Link, designSize } from "./model";
 
 /* Convierte la carta del editor principal (ContentPage) en elementos del lienzo.
    Se calcula en A4 (210 × 297 mm), con las mismas medidas que el CSS original, y al final se escala al papel. */
 
-const W = 210;
-const H = 297;
+// El tamaño de la página de diseño (W × H) depende del papel (designSize): A4 para las hojas A y, para las minutas, el de una
+// minuta a 1/0,7 (como en el editor simple). Cada página lo calcula al empezar.
 const PAD = 20;
-const INNER = W - 2 * PAD;
 const PX = 1 / 3.7795; // 1 px CSS en mm
 
 // Lo que se lee de la carta guardada por el editor principal (clave «menudo:menu»). Se declara aquí y no se importa
@@ -85,7 +84,7 @@ function makeHelpers(getGroup: () => string | undefined) {
 
 // Escala los elementos (calculados en A4) al papel elegido
 function scaleTo(out: El[], paper: Paper): El[] {
-  const sc = PAPERS[paper].w / W;
+  const sc = PAPERS[paper].w / designSize(paper).w;
   return out.map((e) => {
     const s = { ...e, x: e.x * sc, y: e.y * sc, width: e.width * sc, height: e.height * sc };
     if (s.type === "text") s.fontSize *= sc;
@@ -107,6 +106,8 @@ async function loadFonts() {
 }
 
 async function contentPage(m: Menu, paper: Paper, tableLabel: string): Promise<El[]> {
+  const { w: W, h: H } = designSize(paper);
+  const INNER = W - 2 * PAD;
   await loadFonts();
   const logo = m.logo ? await logoSize(m.logo) : { w: 0, h: 0 };
 
@@ -253,11 +254,12 @@ async function contentPage(m: Menu, paper: Paper, tableLabel: string): Promise<E
 
 /* Copertina: foto o baldosas a toda la página y, en el centro, un recuadro blanco con logo, nombre y subtítulo */
 async function coverPage(m: Menu, paper: Paper): Promise<El[]> {
+  const { w: W, h: H } = designSize(paper);
   await loadFonts();
   let group: string | undefined = undefined;
   const { out, base, text } = makeHelpers(() => group);
   const accent = m.accent;
-  const BOX = 150;
+  const BOX = Math.min(150, W - 20); // en una minuta (página estrecha) el recuadro se ajusta al ancho
   const IN = BOX - 28;
   const logo = m.logo ? await logoSize(m.logo) : { w: 0, h: 0 };
 

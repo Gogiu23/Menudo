@@ -10,7 +10,7 @@ import type Konva from "konva";
    Fase 2: panel de propiedades completo y panel de capas (orden, ocultar, bloquear, duplicar).
    Todas las medidas del modelo están en mm; el Stage se escala para mostrarlas. */
 
-import { common, Copies, COPIES, COPY_NAMES, El, FONTS, FontKey, fontFamily, type FreeDoc, type Link as MenuLink, fontStyleOf, fillGrad, Grad, gradEnd, gradPoints, TRANSPARENT, LEGACY_WHITE, newText, PALETTE, PAPER_WHITE, PAPERS, Paper, SHAPES, ShapeKind, sheetFor, strokeGrad, tilePattern, tileScale, uid } from "./model";
+import { common, Copies, COPIES, COPY_NAMES, El, FONTS, FontKey, fontFamily, type FreeDoc, type Link as MenuLink, fontStyleOf, fillGrad, Grad, gradEnd, gradPoints, TRANSPARENT, LEGACY_WHITE, newText, PALETTE, PAPER_WHITE, PAPERS, Paper, isMinuta, paperName, SHAPES, ShapeKind, sheetFor, strokeGrad, tilePattern, tileScale, uid } from "./model";
 import { designs, parts, type Design, type Part } from "./archive";
 import { readClip, writeClip } from "./clipboard";
 import { askConfirm } from "../confirmDialog";
@@ -198,7 +198,12 @@ const okBg = (v: unknown) => (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v)
 const MAX_HISTORY = 100;
 const THEME_KEY = "menudo:theme"; // el mismo que el editor principal
 type History = { past: El[][][]; pages: El[][]; future: El[][][] }; // cada paso del historial guarda todas las páginas
-const starter = (): El[] => [newText({ y: 20, width: 170, height: 20, text: "Menù", fontSize: 14, fontFamily: "display" })];
+// El título de arranque ocupa el ancho de la página menos márgenes (170 mm en A4; en una minuta de 95 mm, 75)
+const starter = (w = 210): El[] => {
+  const pad = Math.min(20, w * 0.1);
+  return [newText({ x: pad, y: 20, width: w - 2 * pad, height: 20, text: "Menù", fontSize: 14, fontFamily: "display" })];
+};
+const isStarter = (pages: El[][]) => pages.length === 1 && pages[0].length === 1 && pages[0][0].type === "text" && pages[0][0].text === "Menù";
 
 // Carta del editor normal tal cual está guardada (todos sus campos), para sincronizar los textos enlazados
 const MENU_KEY = "menudo:menu";
@@ -308,6 +313,7 @@ export default function CanvasEditor() {
   const [aiMsg, setAiMsg] = useState("");
   const createTemplate = async () => {
     const q = aiPrompt.trim();
+    if (isMinuta(paper)) return setAiMsg(tr("I modelli IA sono per i fogli A2–A5: per le minute importa il menù o disegna a mano."));
     if (q.length < 3) return setAiMsg(tr("Scrivi almeno qualche parola."));
     setAiBusy(true);
     setAiMsg("");
@@ -392,6 +398,14 @@ export default function CanvasEditor() {
       pageWaiter.current = null;
     }
   }, [page]);
+  // Cambiar de papel. Con una minuta se parte de 2 copias por folio (lo habitual) y al salir de ella de 1. Si la hoja es solo
+  // el título de arranque, se recoloca al ancho del papel nuevo
+  const changePaper = (p: Paper) => {
+    setPaper(p);
+    if (isMinuta(p)) setCopies(2);
+    else if (isMinuta(paper)) setCopies(1);
+    if (isStarter(hist.pages)) setPages(() => [starter(PAPERS[p].w)]);
+  };
   const addPage = () => {
     setPages((p) => [...p.slice(0, page + 1), [], ...p.slice(page + 1)]);
     goPage(page + 1);
@@ -915,18 +929,22 @@ export default function CanvasEditor() {
       urls.push(r.url);
       dpi = r.dpi;
     }
-    if (copies === 1) return { url: urls[0], dpi };
+    if (copies === 1 && !isMinuta(paper)) return { url: urls[0], dpi };
     const ims = await Promise.all(urls.map(async (u) => {
       const im = new window.Image();
       im.src = u;
       await im.decode();
       return im;
     }));
+    // El folio se dibuja en mm: cada copia va donde le toca y con las minutas queda margen blanco alrededor (ox, oy)
+    const k = ims[0].width / w; // píxeles por mm de cada copia
     const c = document.createElement("canvas");
-    c.width = ims[0].width * sheet.cols;
-    c.height = ims[0].height * sheet.rows;
+    c.width = Math.round(sheet.w * k);
+    c.height = Math.round(sheet.h * k);
     const g = c.getContext("2d")!;
-    for (let r = 0; r < sheet.rows; r++) for (let q = 0; q < sheet.cols; q++) g.drawImage(ims[(r * sheet.cols + q) % ims.length], q * ims[0].width, r * ims[0].height);
+    g.fillStyle = "#ffffff";
+    g.fillRect(0, 0, c.width, c.height);
+    for (let r = 0; r < sheet.rows; r++) for (let q = 0; q < sheet.cols; q++) g.drawImage(ims[(r * sheet.cols + q) % ims.length], Math.round((sheet.ox + q * w) * k), Math.round((sheet.oy + r * h) * k), ims[0].width, ims[0].height);
     return { url: c.toDataURL("image/png"), dpi };
   };
   const download = (href: string, name: string) => {
@@ -1814,15 +1832,25 @@ export default function CanvasEditor() {
           <fieldset>
             <legend className="mb-1.5 text-sm font-semibold">{tr("Carta")}</legend>
             <div className="flex flex-wrap gap-2">
-              {(Object.keys(PAPERS) as Paper[]).map((p) => (
+              {(Object.keys(PAPERS) as Paper[]).filter((p) => !isMinuta(p)).map((p) => (
                 <label key={p} className={pillOpt(paper === p)}>
-                  <input type="radio" name="paper" className="sr-only" checked={paper === p} onChange={() => {
-                    setPaper(p);
-                  }} />
+                  <input type="radio" name="paper" className="sr-only" checked={paper === p} onChange={() => changePaper(p)} />
                   {p} <span className="font-normal opacity-80">({PAPERS[p].w} × {PAPERS[p].h} mm)</span>
                 </label>
               ))}
             </div>
+          </fieldset>
+          <fieldset>
+            <legend className="mb-1.5 text-sm font-semibold">{tr("Minute")}</legend>
+            <div className="flex flex-wrap gap-2">
+              {(Object.keys(PAPERS) as Paper[]).filter(isMinuta).map((p) => (
+                <label key={p} className={pillOpt(paper === p)}>
+                  <input type="radio" name="paper" className="sr-only" checked={paper === p} onChange={() => changePaper(p)} />
+                  {paperName(p)} <span className="font-normal opacity-80">({PAPERS[p].w} × {PAPERS[p].h} mm)</span>
+                </label>
+              ))}
+            </div>
+            {isMinuta(paper) && <p className="mt-2 text-sm text-ink/65">{tr("Le minute si stampano a misura esatta, due per foglio A4.")}</p>}
           </fieldset>
           <fieldset>
             <legend className="mb-1.5 text-sm font-semibold">{tr("Copie per foglio")}</legend>
@@ -1955,7 +1983,7 @@ export default function CanvasEditor() {
             <button className={secondary} disabled={busy} onClick={exportPdf}><Icon d={ICONS.download} className="size-4" />PDF</button>
             <button className={secondary} disabled={busy} onClick={exportPng}><Icon d={ICONS.download} className="size-4" />PNG</button>
             <button className={secondary} disabled={busy} onClick={print}><Icon d={ICONS.print} className="size-4" />{tr("Stampa")}</button>
-            <button className={secondary} onClick={async () => { if (await askConfirm({ message: tr("Cancellare tutto e ricominciare?"), confirmLabel: tr("Cancella tutto"), danger: true })) { setPages(() => [starter()]); setBg(PAPER_WHITE); setBgGrad(undefined); setDocId(uid()); goPage(0); } }}><Icon d={ICONS.reset} className="size-4" />{tr("Nuovo")}</button>
+            <button className={secondary} onClick={async () => { if (await askConfirm({ message: tr("Cancellare tutto e ricominciare?"), confirmLabel: tr("Cancella tutto"), danger: true })) { setPages(() => [starter(w)]); setBg(PAPER_WHITE); setBgGrad(undefined); setDocId(uid()); goPage(0); } }}><Icon d={ICONS.reset} className="size-4" />{tr("Nuovo")}</button>
           </div>
           {exportError && <p role="alert" className="rounded-lg bg-sabbia px-3 py-2 text-sm font-semibold">{exportError}</p>}
           {saveError && <p role="alert" className="rounded-lg bg-sabbia px-3 py-2 text-sm font-semibold">{tr("Non c'è spazio per salvare: ci sono troppe immagini. Il lavoro non verrà ripristinato se ricarichi.")}</p>}
@@ -1976,7 +2004,7 @@ export default function CanvasEditor() {
                 <button className={`glow glow-soft min-w-0 flex-1 rounded-md text-left ${focus}`} onClick={() => openDesign(d)} title={`${tr("Apri")} «${d.name}»`}>
                   <p className="truncate text-sm font-semibold">{d.name}</p>
                   <p className="text-xs text-ink/55">
-                    {d.doc.paper} · {d.doc.pages.length} {tr(d.doc.pages.length === 1 ? "pagina" : "pagine")} · {new Date(d.savedAt).toLocaleDateString(lang === "es" ? "es-ES" : "it-IT", { day: "numeric", month: "short" })}
+                    {paperName(d.doc.paper)} · {d.doc.pages.length} {tr(d.doc.pages.length === 1 ? "pagina" : "pagine")} · {new Date(d.savedAt).toLocaleDateString(lang === "es" ? "es-ES" : "it-IT", { day: "numeric", month: "short" })}
                   </p>
                 </button>
                 <button aria-label={`${tr("Elimina")} ${d.name}`} title={tr("Elimina")} className={iconBtn} onClick={() => removeDesign(d)}><Icon d={ICONS.trash} className="size-4" /></button>

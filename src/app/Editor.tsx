@@ -9,7 +9,7 @@ import type { FreeDoc } from "./canvas/model";
 import { FreeSvg } from "./canvas/FreeSvg";
 import { pullLinks } from "./canvas/menuLink";
 import { designs, type Design } from "./canvas/archive";
-import type { El, Grad } from "./canvas/model";
+import { PAPERS as FREE_PAPERS, type El, type Grad, type Paper as FreePaper } from "./canvas/model"; // los papeles del editor avanzado (incluye minutas), distintos de los del simple
 import { LangCtx, T, useT, type Dict, type Lang } from "./i18n";
 
 type Item = { name: string; desc: string; price: string };
@@ -963,11 +963,11 @@ function Preview({ layout, paper, scale, children }: { layout: Layout; paper: Pa
 
 // Documento en curso del editor libre (su guardado automático), para la página principal
 const CANVAS_KEY = "menudo:canvas:v1";
-type CanvasDoc = { paper: Paper; pages: El[][]; bg?: string; bgGrad?: Grad };
+type CanvasDoc = { paper: FreePaper; pages: El[][]; bg?: string; bgGrad?: Grad };
 function readCanvasDoc(): CanvasDoc | null {
   try {
     const d = JSON.parse(localStorage.getItem(CANVAS_KEY) ?? "null");
-    return d && d.paper in PAPERS && Array.isArray(d.pages) && d.pages.length && d.pages.every(Array.isArray) ? d : null;
+    return d && d.paper in FREE_PAPERS && Array.isArray(d.pages) && d.pages.length && d.pages.every(Array.isArray) ? d : null;
   } catch {
     return null;
   }
@@ -1012,7 +1012,7 @@ function FreeCard({ doc, title, note, href, label }: { doc: CanvasDoc; title: st
   return (
     <li className="lift relative flex gap-4 rounded-lg bg-surface p-3 shadow-sm ring-1 ring-laguna/60 hover:ring-mare/60 has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-ink">
       <Link href={href} aria-label={label} className="shrink-0 rounded-sm outline-none before:absolute before:inset-0 before:rounded-lg">
-        <span className="block overflow-hidden rounded-sm bg-white shadow ring-1 ring-ink/10" style={{ width: "25.2mm", aspectRatio: `${PAPERS[doc.paper].w} / ${PAPERS[doc.paper].h}` }}>
+        <span className="block overflow-hidden rounded-sm bg-white shadow ring-1 ring-ink/10" style={{ width: "25.2mm", aspectRatio: `${FREE_PAPERS[doc.paper].w} / ${FREE_PAPERS[doc.paper].h}` }}>
           <FreeSvg page={doc.pages[0]} paper={doc.paper} bg={doc.bg ?? "#ffffff"} bgGrad={doc.bgGrad} />
         </span>
       </Link>

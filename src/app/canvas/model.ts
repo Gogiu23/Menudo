@@ -1,12 +1,23 @@
 /* Modelo del editor libre: papel, elementos y paleta. Todas las medidas están en mm. */
 
-export type Paper = "A2" | "A3" | "A4" | "A5";
+export type Paper = "A2" | "A3" | "A4" | "A5" | "M27" | "M19";
 export const PAPERS: Record<Paper, { w: number; h: number }> = {
   A2: { w: 420, h: 594 },
   A3: { w: 297, h: 420 },
   A4: { w: 210, h: 297 },
   A5: { w: 148, h: 210 },
+  // Minutas, como las del editor simple: a medida exacta (27 × 9,5 cm y 19,5 × 10 cm), de pie, dos por folio A4
+  M27: { w: 95, h: 270 },
+  M19: { w: 100, h: 195 },
 };
+export const isMinuta = (p: Paper) => p === "M27" || p === "M19";
+export const paperName = (p: Paper) => (p === "M27" ? "Minuta 27 × 9,5 cm" : p === "M19" ? "Minuta 19,5 × 10 cm" : p);
+// Las minutas se diseñan al 70 % (como en el editor simple): la página «de diseño» es 1/0,7 más grande y luego se encoge, así el
+// texto y los márgenes guardan la proporción de una carta normal. Las demás se diseñan en A4 y se escalan al papel.
+export const MINUTA_SCALE = 0.7;
+export function designSize(p: Paper) {
+  return isMinuta(p) ? { w: PAPERS[p].w / MINUTA_SCALE, h: PAPERS[p].h / MINUTA_SCALE } : { w: 210, h: 297 };
+}
 
 // Misma paleta y tipografías que el editor principal (ver globals.css y layout.tsx)
 export const INK = "#173033";
@@ -175,12 +186,19 @@ export const COPIES: Copies[] = [1, 2, 4];
 const SIZES: Paper[] = ["A5", "A4", "A3", "A2"];
 
 export function sheetFor(paper: Paper, copies: Copies) {
+  // Minutas: siempre sobre un A4 de pie, con 1 o 2 minutas juntas y centradas (ox, oy: dónde empieza la primera, en mm)
+  if (isMinuta(paper)) {
+    if (copies === 4) return null;
+    const a4 = PAPERS.A4;
+    const { w, h } = PAPERS[paper];
+    return { name: "A4" as Paper, landscape: false, w: a4.w, h: a4.h, cols: copies, rows: 1, ox: (a4.w - copies * w) / 2, oy: (a4.h - h) / 2 };
+  }
   const j = SIZES.indexOf(paper) + (copies === 1 ? 0 : copies === 2 ? 1 : 2);
   if (j >= SIZES.length) return null; // no existe un folio mayor (A1…) en la lista
   const name = SIZES[j];
   const landscape = copies === 2;
   const { w, h } = PAPERS[name];
-  return { name, landscape, w: landscape ? h : w, h: landscape ? w : h, cols: copies === 1 ? 1 : 2, rows: copies === 4 ? 2 : 1 };
+  return { name, landscape, w: landscape ? h : w, h: landscape ? w : h, cols: copies === 1 ? 1 : 2, rows: copies === 4 ? 2 : 1, ox: 0, oy: 0 };
 }
 
 // Posición de cada copia en el folio, en el orden en que se rellenan (como en el editor principal)
