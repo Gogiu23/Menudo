@@ -13,7 +13,7 @@ import type Konva from "konva";
 import { common, Copies, COPIES, COPY_NAMES, El, FONTS, FontKey, fontFamily, type FreeDoc, type Link as MenuLink, fontStyleOf, fillGrad, Grad, gradEnd, gradPoints, TRANSPARENT, LEGACY_WHITE, newText, PALETTE, PAPER_WHITE, PAPERS, Paper, isMinuta, paperName, SHAPES, ShapeKind, sheetFor, strokeGrad, tilePattern, tileScale, uid } from "./model";
 import { designs, parts, type Design, type Part } from "./archive";
 import { readClip, writeClip } from "./clipboard";
-import { fitPage } from "./fit";
+import { adaptPages, fitPage, pageKind, type MenuTemplates } from "./fit";
 import { askConfirm } from "../confirmDialog";
 import { menuToPages, readSavedMenu } from "./menuTemplate";
 import { Block, Brand, chip, chipOn, focus, Group, ColorRow, GradientControls, Icon, ICONS, iconBtn, input, Num, primary, Range, secondary, Seg, ShapeIcon, Switch } from "./ui";
@@ -424,16 +424,26 @@ export default function CanvasEditor() {
       pageWaiter.current = null;
     }
   }, [page]);
-  // Cambiar de papel. Con una minuta se parte de 2 copias por folio (lo habitual) y al salir de ella de 1. El diseño de todas
-  // las páginas se ajusta solo al papel nuevo (fit.ts); es un paso del historial, así que «Annulla» lo deshace (el papel no)
+  // Cambiar de papel. Con una minuta se parte de 2 copias por folio (lo habitual) y al salir de ella de 1. El diseño se adapta
+  // solo (fit.ts): las páginas que salen de la carta se vuelven a maquetar para ese papel, igual que en el editor simple (también
+  // las minutas), con el estilo que se les cambió; lo demás se ajusta por bloques. Es un paso del historial: «Annulla» lo deshace
   const changePaper = (p: Paper) => {
     if (p === paper) return;
     const [from, to] = [PAPERS[paper], PAPERS[p]];
     setPaper(p);
     if (isMinuta(p)) setCopies(2);
     else if (isMinuta(paper)) setCopies(1);
-    if (isStarter(hist.pages)) setPages(() => [starter(to.w)]);
-    else setPages((pages) => pages.map((pg) => fitPage(pg, from, to)));
+    if (isStarter(hist.pages)) return setPages(() => [starter(to.w)]);
+    if (!hist.pages.some((pg) => pageKind(pg))) return setPages((pages) => pages.map((pg) => fitPage(pg, from, to)));
+    run(async () => {
+      const menu = readSavedMenu();
+      let templates: MenuTemplates = null;
+      if (menu) {
+        const t = await menuToPages(menu, p, tr("Tavolo n.:"));
+        templates = { content: t[t.length - 1], cover: t.length > 1 ? t[0] : undefined };
+      }
+      setPages((pages) => adaptPages(pages, from, to, templates));
+    });
   };
   const addPage = () => {
     setPages((p) => [...p.slice(0, page + 1), [], ...p.slice(page + 1)]);

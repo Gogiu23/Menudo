@@ -83,3 +83,69 @@ export function fitPage(page: El[], from: Size, to: Size): El[] {
   }
   return page.map((e) => done.get(e.id) ?? e);
 }
+
+/* Al cambiar de papel, las páginas que salen de la carta («Importa il menù») no se encogen: se vuelven a maquetar con la
+   plantilla de ese papel (la misma que el editor simple, también en minuta) y se les devuelve el estilo que el usuario les
+   cambió en el lienzo. Las demás páginas, y lo que el usuario añadió a mano, se ajustan con fitPage.
+
+   templates: las páginas de la carta ya maquetadas para el papel nuevo (menuToPages), o null si no hay carta guardada. */
+
+export type MenuTemplates = { content?: El[]; cover?: El[] } | null;
+
+const CONTENT = new Set(["sec", "item", "price", "desc"]);
+const linked = (e: El) => (e.type === "text" ? e.link : undefined);
+
+// Qué página de la carta es: la del menú (secciones y platos) o la portada (solo el nombre)
+export function pageKind(page: El[]): "content" | "cover" | null {
+  if (page.some((e) => CONTENT.has(linked(e)?.f ?? ""))) return "content";
+  if (page.some((e) => linked(e)?.f === "name")) return "cover";
+  return null;
+}
+
+// Lo que el usuario puede haber cambiado de estilo en el lienzo y se conserva (nunca posición ni tamaño: los pone la plantilla)
+function carry(g: El, o: El): El {
+  const s = { ...g, id: o.id, opacity: o.opacity, visible: o.visible, locked: o.locked, grad: o.grad } as El;
+  if (s.type === "text" && o.type === "text") {
+    Object.assign(s, { fill: o.fill, fontFamily: o.fontFamily, bold: o.bold, italic: o.italic, underline: o.underline, align: o.align });
+    if (!o.link) s.text = o.text; // textos propios de la plantilla («Tavolo n.:»…): pueden estar reescritos
+  } else if (s.type === "rect" && o.type === "rect") Object.assign(s, { fill: o.fill, stroke: o.stroke });
+  else if ((s.type === "tiles" && o.type === "tiles") || (s.type === "line" && o.type === "line") || (s.type === "shape" && o.type === "shape")) s.fill = o.fill;
+  if (s.type === "line" && o.type === "line") s.dash = o.dash;
+  return s;
+}
+
+export function relayoutPage(old: El[], tpl: El[], from: Size, to: Size): El[] {
+  // Elementos de la plantilla en la página vieja: los grupos que llevan textos de la carta o el número de mesa, y las bandas
+  const tplGroups = new Set(old.flatMap((e) => (e.group && e.type === "text" && (e.link || e.table) ? [e.group] : [])));
+  const isTpl = (e: El) => (e.type === "tiles" && !e.group) || (!!e.group && tplGroups.has(e.group)) || (e.type === "text" && (!!e.link || !!e.table));
+
+  // Emparejar: los textos enlazados por su dato de la carta; el resto, por tipo y orden de aparición
+  const counter = () => {
+    const n = new Map<string, number>();
+    return (e: El) => {
+      const l = linked(e);
+      const base = l ? `L:${l.f}:${l.s ?? ""}:${l.i ?? ""}` : `${e.type}${e.type === "text" && e.table ? ":table" : ""}`;
+      const i = n.get(base) ?? 0;
+      n.set(base, i + 1);
+      return `${base}#${i}`;
+    };
+  };
+  const oldKey = counter();
+  const byKey = new Map<string, El>();
+  for (const e of old) if (isTpl(e)) byKey.set(oldKey(e), e);
+  const newKey = counter();
+  const page = tpl.map((g) => {
+    const o = byKey.get(newKey(g));
+    return o ? carry(g, o) : g;
+  });
+  // Lo añadido a mano se queda, ajustado al papel nuevo, por encima de la carta
+  return [...page, ...fitPage(old.filter((e) => !isTpl(e)), from, to)];
+}
+
+export function adaptPages(pages: El[][], from: Size, to: Size, templates: MenuTemplates): El[][] {
+  return pages.map((pg) => {
+    const kind = pageKind(pg);
+    const tpl = kind === "content" ? templates?.content : kind === "cover" ? templates?.cover : undefined;
+    return tpl ? relayoutPage(pg, tpl, from, to) : fitPage(pg, from, to);
+  });
+}
