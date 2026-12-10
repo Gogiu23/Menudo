@@ -963,7 +963,7 @@ function Preview({ layout, paper, scale, children }: { layout: Layout; paper: Pa
 
 // Documento en curso del editor libre (su guardado automático), para la página principal
 const CANVAS_KEY = "menudo:canvas:v1";
-type CanvasDoc = { paper: FreePaper; pages: El[][]; bg?: string; bgGrad?: Grad };
+type CanvasDoc = { paper: FreePaper; pages: El[][]; bg?: string; bgGrad?: Grad; title?: string }; // title: el que se pone en la cabecera del editor avanzado
 function readCanvasDoc(): CanvasDoc | null {
   try {
     const d = JSON.parse(localStorage.getItem(CANVAS_KEY) ?? "null");
@@ -1007,7 +1007,7 @@ function ProjectGroup({ id, title, intro, action, items, empty }: { id: string; 
 }
 
 // Tarjeta de un diseño del editor libre: la tarjeta entera abre el diseño en el lienzo
-function FreeCard({ doc, title, note, href, label }: { doc: CanvasDoc; title: string; note: string; href: string; label: string }) {
+function FreeCard({ doc, title, note, href, label, badge, onDelete, deleteLabel }: { doc: CanvasDoc; title: string; note: string; href: string; label: string; badge?: string; onDelete?: () => void; deleteLabel?: string }) {
   const t = useT();
   return (
     <li className="lift relative flex gap-4 rounded-lg bg-surface p-3 shadow-sm ring-1 ring-laguna/60 hover:ring-mare/60 has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-ink">
@@ -1017,9 +1017,18 @@ function FreeCard({ doc, title, note, href, label }: { doc: CanvasDoc; title: st
         </span>
       </Link>
       <div className="flex min-w-0 flex-1 flex-col">
+        {badge && <span className="mb-1 w-fit rounded-full bg-mare/25 px-2 text-xs font-semibold">{badge}</span>}
         <p className="truncate font-display text-lg leading-tight font-semibold">{title}</p>
         <p className="mt-2 text-sm text-ink/70">{note}</p>
         <p className="text-sm text-ink/70">{t.freePages(doc.pages.length)}</p>
+        {onDelete && (
+          // relative z-10: por encima del enlace que cubre toda la tarjeta
+          <div className="relative z-10 mt-auto flex items-center gap-1 self-start pt-3">
+            <button className={iconBtn} aria-label={deleteLabel} title={deleteLabel} onClick={onDelete}>
+              <Icon d={ICONS.trash} />
+            </button>
+          </div>
+        )}
       </div>
     </li>
   );
@@ -2312,6 +2321,21 @@ export default function Editor() {
     go("edit", { top: true });
   };
 
+  // Proyectos del editor avanzado: el que está en curso (se vacía el lienzo) o uno guardado en su archivo
+  const removeFreeCurrent = async () => {
+    const name = freeDoc?.title?.trim() || t.inProgress;
+    if (!(await askConfirm({ message: t.deleteAsk(name), confirmLabel: t.deleteBtn, danger: true }))) return;
+    try {
+      localStorage.removeItem(CANVAS_KEY);
+    } catch {}
+    setFreeDoc(null);
+  };
+  const removeFreeSaved = async (d: Design) => {
+    if (!(await askConfirm({ message: t.deleteAsk(d.name), confirmLabel: t.deleteBtn, danger: true }))) return;
+    await designs.remove(d.id).catch(() => {});
+    setFreeSaved(await designs.list().catch(() => []));
+  };
+
   const removeSaved = async (id: string) => {
     await archive.remove(id);
     setSaved(await archive.list());
@@ -2463,9 +2487,16 @@ export default function Editor() {
                     </div>
                   }
                   items={[
-                    ...(freeDoc && !q ? [<FreeCard key="current" doc={freeDoc} title={t.inProgress} note={t.autosave} href="/canvas" label={t.openFreeEditor} />] : []),
+                    ...(freeDoc && (!q || (freeDoc.title ?? "").toLowerCase().includes(q))
+                      ? [(() => {
+                          const named = freeDoc.title?.trim();
+                          return <FreeCard key="current" doc={freeDoc} title={named || t.inProgress} badge={named ? t.inProgress : undefined} note={t.autosave} href="/canvas" label={t.openFreeEditor}
+                            onDelete={removeFreeCurrent} deleteLabel={t.deleteProject(named || t.inProgress)} />;
+                        })()]
+                      : []),
                     ...freeSaved.filter((d) => !q || d.name.toLowerCase().includes(q)).map((d) => (
-                      <FreeCard key={d.id} doc={d.doc} title={d.name} note={t.modified(fmtDate(d.savedAt, t.locale), fmtTime(d.savedAt, t.locale))} href={`/canvas?design=${encodeURIComponent(d.id)}`} label={t.openA(d.name)} />
+                      <FreeCard key={d.id} doc={d.doc} title={d.name} note={t.modified(fmtDate(d.savedAt, t.locale), fmtTime(d.savedAt, t.locale))} href={`/canvas?design=${encodeURIComponent(d.id)}`} label={t.openA(d.name)}
+                        onDelete={() => removeFreeSaved(d)} deleteLabel={t.deleteProject(d.name)} />
                     )),
                   ]}
                 />
@@ -2508,7 +2539,7 @@ export default function Editor() {
                               <Icon d={ICONS.print} />
                             </button>
                             {!inUse && (
-                              <button className={iconBtn} aria-label={t.deleteA(am.name, fmtDate(a.savedAt, t.locale))} onClick={() => removeSaved(a.id)}>
+                              <button className={iconBtn} aria-label={t.deleteA(am.name, fmtDate(a.savedAt, t.locale))} onClick={async () => (await askConfirm({ message: t.deleteAsk(am.name), confirmLabel: t.deleteBtn, danger: true })) && removeSaved(a.id)}>
                                 <Icon d={ICONS.trash} />
                               </button>
                             )}

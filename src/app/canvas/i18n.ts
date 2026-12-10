@@ -22,6 +22,8 @@ const ES: Record<string, string> = {
   "L'archivio non è disponibile su questo browser.": "El archivo no está disponible en este navegador.",
   "Senza nome": "Sin nombre",
   "Minute": "Minutas",
+  "Titolo del progetto": "Título del proyecto",
+  "2 per foglio A4": "2 por hoja A4",
   "Le minute si stampano a misura esatta, due per foglio A4.": "Las minutas se imprimen a medida exacta, dos por hoja A4.",
   "I modelli IA sono per i fogli A2–A5: per le minute importa il menù o disegna a mano.": "Las plantillas con IA son para las hojas A2–A5: para las minutas importa la carta o dibuja a mano.",
   "Sostituisci": "Reemplazar",

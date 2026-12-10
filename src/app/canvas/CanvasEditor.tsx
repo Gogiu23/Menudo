@@ -13,6 +13,7 @@ import type Konva from "konva";
 import { common, Copies, COPIES, COPY_NAMES, El, FONTS, FontKey, fontFamily, type FreeDoc, type Link as MenuLink, fontStyleOf, fillGrad, Grad, gradEnd, gradPoints, TRANSPARENT, LEGACY_WHITE, newText, PALETTE, PAPER_WHITE, PAPERS, Paper, isMinuta, paperName, SHAPES, ShapeKind, sheetFor, strokeGrad, tilePattern, tileScale, uid } from "./model";
 import { designs, parts, type Design, type Part } from "./archive";
 import { readClip, writeClip } from "./clipboard";
+import { fitPage } from "./fit";
 import { askConfirm } from "../confirmDialog";
 import { menuToPages, readSavedMenu } from "./menuTemplate";
 import { Block, Brand, chip, chipOn, focus, Group, ColorRow, GradientControls, Icon, ICONS, iconBtn, input, Num, primary, Range, secondary, Seg, ShapeIcon, Switch } from "./ui";
@@ -221,11 +222,13 @@ function load() {
   const l = loadSaved();
   // docId: identifica este documento; la carta del editor normal guarda con él el diseño que dibuja (Menu.free)
   let docId = "";
+  let title = ""; // título del proyecto: lo pone el usuario en la cabecera; la página principal lo muestra
   try {
     const r = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null");
     if (typeof r?.docId === "string") docId = r.docId;
+    if (typeof r?.title === "string") title = r.title.slice(0, 80);
   } catch {}
-  return { ...l, docId: docId || uid(), pages: pullLinks(l.pages, readMenuRaw(), formatPrice) };
+  return { ...l, docId: docId || uid(), title, pages: pullLinks(l.pages, readMenuRaw(), formatPrice) };
 }
 const menuFreeOf = (m: Record<string, unknown> | null) => {
   const f = m?.free as FreeDoc | undefined;
@@ -293,6 +296,28 @@ function FontList({ value, onPick, tr }: { value: string; onPick: (k: FontKey) =
   );
 }
 
+// Dibujo del folio que se imprimirá: la hoja y, dentro, cada copia con su proporción real (así se ve qué minuta sale y cuántas).
+// px: lado mayor del dibujo. Toma el color del texto (en la pastilla elegida, blanco)
+function SheetIcon({ paper, copies, px = 26 }: { paper: Paper; copies: Copies; px?: number }) {
+  const sh = sheetFor(paper, copies) ?? sheetFor(paper, 1)!;
+  const n = sheetFor(paper, copies) ? copies : 1;
+  const { w, h } = PAPERS[paper];
+  const s = px / Math.max(sh.w, sh.h);
+  const line = Math.max(sh.w, sh.h) / 34;
+  const gap = line * 0.9; // separación entre copias, para que se distingan
+  return (
+    <svg aria-hidden viewBox={`0 0 ${sh.w} ${sh.h}`} width={sh.w * s} height={sh.h * s} className="shrink-0 overflow-visible">
+      <rect x={line / 2} y={line / 2} width={sh.w - line} height={sh.h - line} rx={line * 1.5} fill="none" stroke="currentColor" strokeOpacity={0.55} strokeWidth={line} />
+      {Array.from({ length: n }, (_, i) => {
+        const [q, r] = [i % sh.cols, Math.floor(i / sh.cols)];
+        return <rect key={i} x={sh.ox + q * w + gap} y={sh.oy + r * h + gap} width={w - 2 * gap} height={h - 2 * gap} rx={line} fill="currentColor" fillOpacity={0.45} />;
+      })}
+    </svg>
+  );
+}
+// Tamaño del dibujo de cada papel A en su pastilla: más grande cuanto mayor es el papel
+const PAPER_PX: Partial<Record<Paper, number>> = { A5: 15, A4: 18, A3: 22, A2: 26 };
+
 export default function CanvasEditor() {
   const [init] = useState(load);
   const [lang, setLang] = useState<Lang>(loadLang); // el mismo idioma que el editor principal (menudo:lang)
@@ -351,6 +376,7 @@ export default function CanvasEditor() {
   const [bg, setBg] = useState(init.bg); // color de la hoja
   const [bgGrad, setBgGrad] = useState<Grad | undefined>(init.bgGrad); // y su degradado, si lo hay
   const [docId, setDocId] = useState(init.docId);
+  const [projTitle, setProjTitle] = useState(init.title);
   const [menuFree, setMenuFree] = useState(() => menuFreeOf(readMenuRaw())); // diseño que guarda la carta del editor normal
   // Si el papel elegido no admite esas copias (p. ej. 4 × A3), se vuelve a 1
   const copies: Copies = sheetFor(paper, wanted) ? wanted : 1;
@@ -398,13 +424,16 @@ export default function CanvasEditor() {
       pageWaiter.current = null;
     }
   }, [page]);
-  // Cambiar de papel. Con una minuta se parte de 2 copias por folio (lo habitual) y al salir de ella de 1. Si la hoja es solo
-  // el título de arranque, se recoloca al ancho del papel nuevo
+  // Cambiar de papel. Con una minuta se parte de 2 copias por folio (lo habitual) y al salir de ella de 1. El diseño de todas
+  // las páginas se ajusta solo al papel nuevo (fit.ts); es un paso del historial, así que «Annulla» lo deshace (el papel no)
   const changePaper = (p: Paper) => {
+    if (p === paper) return;
+    const [from, to] = [PAPERS[paper], PAPERS[p]];
     setPaper(p);
     if (isMinuta(p)) setCopies(2);
     else if (isMinuta(paper)) setCopies(1);
-    if (isStarter(hist.pages)) setPages(() => [starter(PAPERS[p].w)]);
+    if (isStarter(hist.pages)) setPages(() => [starter(to.w)]);
+    else setPages((pages) => pages.map((pg) => fitPage(pg, from, to)));
   };
   const addPage = () => {
     setPages((p) => [...p.slice(0, page + 1), [], ...p.slice(page + 1)]);
@@ -644,14 +673,14 @@ export default function CanvasEditor() {
         // Si la carta dibuja este documento, se le pasa el diseño al día
         if (menuFreeOf(raw)?.docId === docId) menu = { ...(menu ?? raw), free: { docId, paper, pages, bg, bgGrad, at: Date.now() } satisfies FreeDoc };
         if (menu) localStorage.setItem(MENU_KEY, JSON.stringify(menu));
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({ paper, copies, pages, tables, bg, bgGrad, docId }));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ paper, copies, pages, tables, bg, bgGrad, docId, title: projTitle }));
         setSaveError(false);
       } catch {
         setSaveError(true); // normalmente: demasiadas imágenes para el límite del navegador
       }
     }, 400);
     return () => clearTimeout(t);
-  }, [paper, copies, hist.pages, tables, bg, bgGrad, docId]);
+  }, [paper, copies, hist.pages, tables, bg, bgGrad, docId, projTitle]);
 
   // `merge`: ediciones desde el panel (escribir, deslizadores) que deben deshacerse de una vez
   // Último ajuste de estilo por tipo de elemento (color del texto, de la forma…): se anota al editar y se aplica a los nuevos
@@ -1054,7 +1083,7 @@ export default function CanvasEditor() {
   }, []);
   const refreshSaved = () => designs.list().then(setSaved);
   const saveDesign = async () => {
-    const name = designName.trim() || tr("Senza nome");
+    const name = designName.trim() || projTitle.trim() || tr("Senza nome");
     try {
       const same = saved.find((d) => d.name.toLowerCase() === name.toLowerCase());
       if (same && !(await askConfirm({ message: lang === "es" ? `Ya existe «${same.name}». ¿Quieres reemplazarlo?` : `Esiste già «${same.name}». Sostituirlo?`, confirmLabel: tr("Sostituisci"), danger: true }))) return;
@@ -1075,6 +1104,7 @@ export default function CanvasEditor() {
     setBgGrad(okGrad(d.doc.bgGrad));
     setPages(() => cleanPages(d.doc.pages));
     setDocId(uid());
+    setProjTitle(d.name);
     goPage(0);
     setArchiveMsg(lang === "es" ? `Abierto «${d.name}».` : `Aperto «${d.name}».`);
   };
@@ -1092,6 +1122,7 @@ export default function CanvasEditor() {
       setBgGrad(undefined);
       setPages(() => [starter()]);
       setDocId(uid());
+      setProjTitle("");
       goPage(0);
       setArchiveMsg(saved ? tr("Il design precedente è nell'archivio.") : tr("Nuovo progetto in bianco."));
     };
@@ -1104,7 +1135,7 @@ export default function CanvasEditor() {
         if (!all.some((d) => JSON.stringify(d.doc.pages) === now)) {
           // Nombre: el texto más grande (normalmente el título); a igual tamaño, el primero
           const title = hist.pages.flat().reduce<Extract<El, { type: "text" }> | null>((best, e) => (e.type === "text" && e.text.trim() && (!best || e.fontSize > best.fontSize) ? e : best), null);
-          const name = (title?.text.trim().split("\n")[0] ?? tr("Senza nome")).slice(0, 40);
+          const name = (projTitle.trim() || title?.text.trim().split("\n")[0] || tr("Senza nome")).slice(0, 40);
           await designs.save({ id: uid(), name, savedAt: Date.now(), doc: { paper, copies, pages: hist.pages, tables, bg, bgGrad } });
           saved = true;
         } else saved = true; // ya estaba guardado
@@ -1182,6 +1213,7 @@ export default function CanvasEditor() {
       if (!menu) return setImportMsg(tr("Nessun menù trovato: crealo prima nell'editor semplice."));
       const pages = await menuToPages(menu, paper, tr("Tavolo n.:"));
       setPages(() => pages);
+      if (!projTitle.trim() && menu.name.trim()) setProjTitle(menu.name.trim().slice(0, 80)); // sin título: el nombre del local
       // Documento nuevo, enlazado a la carta: el editor normal dibujará este diseño
       const id = uid();
       const free: FreeDoc = { docId: id, paper, pages, bg, bgGrad, at: Date.now() };
@@ -1835,6 +1867,7 @@ export default function CanvasEditor() {
               {(Object.keys(PAPERS) as Paper[]).filter((p) => !isMinuta(p)).map((p) => (
                 <label key={p} className={pillOpt(paper === p)}>
                   <input type="radio" name="paper" className="sr-only" checked={paper === p} onChange={() => changePaper(p)} />
+                  <SheetIcon paper={p} copies={1} px={PAPER_PX[p]} />
                   {p} <span className="font-normal opacity-80">({PAPERS[p].w} × {PAPERS[p].h} mm)</span>
                 </label>
               ))}
@@ -1846,7 +1879,11 @@ export default function CanvasEditor() {
               {(Object.keys(PAPERS) as Paper[]).filter(isMinuta).map((p) => (
                 <label key={p} className={pillOpt(paper === p)}>
                   <input type="radio" name="paper" className="sr-only" checked={paper === p} onChange={() => changePaper(p)} />
-                  {paperName(p)} <span className="font-normal opacity-80">({PAPERS[p].w} × {PAPERS[p].h} mm)</span>
+                  <SheetIcon paper={p} copies={2} px={30} />
+                  <span className="flex flex-col leading-tight">
+                    {paperName(p)}
+                    <span className="text-xs font-normal opacity-80">{PAPERS[p].w} × {PAPERS[p].h} mm · {tr("2 per foglio A4")}</span>
+                  </span>
                 </label>
               ))}
             </div>
@@ -1860,14 +1897,20 @@ export default function CanvasEditor() {
                 return (
                   <label key={n} className={`${pillOpt(copies === n)} ${sh ? "" : "pointer-events-none opacity-40"}`}>
                     <input type="radio" name="copies" className="sr-only" disabled={!sh} checked={copies === n} onChange={() => setCopies(n)} />
+                    <SheetIcon paper={paper} copies={n} px={22} />
                     {n === 1 ? tr("1 copia") : `${n} ${tr("copie")}`}
                   </label>
                 );
               })}
             </div>
-            <p className="mt-2 text-sm text-ink/65">
-              {tr("Foglio:")} {sheet.name} {tr(sheet.landscape ? "orizzontale" : "verticale")} ({sheet.w} × {sheet.h} mm)
-            </p>
+            <div className="mt-3 flex items-center gap-3 rounded-lg bg-laguna/20 p-2.5 text-ink/80">
+              <SheetIcon paper={paper} copies={copies} px={48} />
+              <p className="text-sm">
+                {tr("Foglio:")} {sheet.name} {tr(sheet.landscape ? "orizzontale" : "verticale")} ({sheet.w} × {sheet.h} mm)
+                <br />
+                <span className="font-semibold">{copies === 1 ? `1 × ${paperName(paper)}` : `${copies} × ${paperName(paper)}`}</span>
+              </p>
+            </div>
           </fieldset>
           {hasTable && (
             <fieldset className="space-y-3">
@@ -1983,7 +2026,7 @@ export default function CanvasEditor() {
             <button className={secondary} disabled={busy} onClick={exportPdf}><Icon d={ICONS.download} className="size-4" />PDF</button>
             <button className={secondary} disabled={busy} onClick={exportPng}><Icon d={ICONS.download} className="size-4" />PNG</button>
             <button className={secondary} disabled={busy} onClick={print}><Icon d={ICONS.print} className="size-4" />{tr("Stampa")}</button>
-            <button className={secondary} onClick={async () => { if (await askConfirm({ message: tr("Cancellare tutto e ricominciare?"), confirmLabel: tr("Cancella tutto"), danger: true })) { setPages(() => [starter(w)]); setBg(PAPER_WHITE); setBgGrad(undefined); setDocId(uid()); goPage(0); } }}><Icon d={ICONS.reset} className="size-4" />{tr("Nuovo")}</button>
+            <button className={secondary} onClick={async () => { if (await askConfirm({ message: tr("Cancellare tutto e ricominciare?"), confirmLabel: tr("Cancella tutto"), danger: true })) { setPages(() => [starter(w)]); setProjTitle(""); setBg(PAPER_WHITE); setBgGrad(undefined); setDocId(uid()); goPage(0); } }}><Icon d={ICONS.reset} className="size-4" />{tr("Nuovo")}</button>
           </div>
           {exportError && <p role="alert" className="rounded-lg bg-sabbia px-3 py-2 text-sm font-semibold">{exportError}</p>}
           {saveError && <p role="alert" className="rounded-lg bg-sabbia px-3 py-2 text-sm font-semibold">{tr("Non c'è spazio per salvare: ci sono troppe immagini. Il lavoro non verrà ripristinato se ricarichi.")}</p>}
@@ -2036,9 +2079,17 @@ export default function CanvasEditor() {
             <Brand />
           </Link>
           {textBar || (
-            <p className="min-w-0 flex-1 truncate text-xs text-ink/70" aria-live="polite">
-              {tr("Editor avanzato · Le modifiche si salvano da sole")}
-            </p>
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              {/* Título del proyecto: se guarda con el diseño, sale en la página principal y es el nombre al archivarlo */}
+              <input
+                aria-label={tr("Titolo del progetto")} placeholder={tr("Titolo del progetto")} maxLength={80} value={projTitle}
+                onChange={(e) => setProjTitle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+                className={`glow glow-soft min-w-0 max-w-72 flex-1 truncate rounded-lg border border-transparent bg-transparent px-2 py-1.5 font-display text-[15px] font-semibold placeholder:font-normal placeholder:text-ink/45 hover:border-laguna focus:border-mare focus:outline-2 focus:outline-mare/40 ${focus}`}
+              />
+              <p className="hidden min-w-0 truncate text-xs text-ink/70 lg:block" aria-live="polite">
+                {tr("Editor avanzato · Le modifiche si salvano da sole")}
+              </p>
+            </div>
           )}
           <Tip label={tr("Annulla")} hint="Ctrl+Z">
             <button className={iconBtn} aria-label={tr("Annulla")} disabled={!hist.past.length} onClick={undo}>
