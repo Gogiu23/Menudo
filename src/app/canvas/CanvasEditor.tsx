@@ -806,11 +806,34 @@ export default function CanvasEditor() {
     const ids = g ? els.filter((x) => x.group === g).map((x) => x.id) : [id];
     setSels((cur) => (additive ? (ids.every((i) => cur.includes(i)) ? cur.filter((i) => !ids.includes(i)) : [...new Set([...cur, ...ids])]) : ids));
   };
+  // Un grupo que se queda con un solo elemento (al sacar los demás) deja de ser grupo
+  const dissolveSingles = (a: El[]) => {
+    const n = new Map<string, number>();
+    for (const x of a) if (x.group) n.set(x.group, (n.get(x.group) ?? 0) + 1);
+    return a.map((x) => (x.group && n.get(x.group) === 1 ? { ...x, group: undefined } : x));
+  };
+  // Agrupar: lo seleccionado forma un grupo nuevo (elementos sueltos, grupos enteros o elementos sacados de otros grupos)
   const group = () => {
     const g = uid();
-    setEls((a) => a.map((x) => (sels.includes(x.id) ? { ...x, group: g } : x)));
+    setEls((a) => dissolveSingles(a.map((x) => (sels.includes(x.id) ? { ...x, group: g } : x))));
   };
-  const ungroup = () => setEls((a) => a.map((x) => (sels.includes(x.id) && x.group ? { ...x, group: undefined } : x)));
+  // Separar: solo lo seleccionado sale de su grupo. Con el grupo entero seleccionado se deshace; con un elemento suelto
+  // (clic sobre él dentro del grupo), sale él y los demás siguen juntos
+  const ungroup = () => setEls((a) => dissolveSingles(a.map((x) => (sels.includes(x.id) && x.group ? { ...x, group: undefined } : x))));
+  // Clic (sin arrastrar) dentro del recuadro de la selección, que tapa los elementos: se queda solo el que hay debajo, aunque
+  // sea de un grupo. Con Maiusc/Ctrl (o «Multi» en táctil) ese elemento se añade o se quita, él solo
+  const trClick = (e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
+    if (e.target.hasName("_anchor")) return; // tiradores de tamaño y giro
+    const stage = stageRef.current;
+    const layer = layerRef.current;
+    const pos = stage?.getPointerPosition();
+    if (!stage || !layer || !pos) return;
+    const hit = [...els].reverse().find((x) => x.visible && !x.locked && (layer.findOne("#" + x.id) as Konva.Shape | undefined)?.intersects(pos));
+    if (!hit) return;
+    const ev = e.evt as MouseEvent;
+    if (ev.shiftKey || ev.ctrlKey || ev.metaKey || multi) setSels((cur) => (cur.includes(hit.id) ? cur.filter((i) => i !== hit.id) : [...cur, hit.id]));
+    else if (sels.length > 1 || !sels.includes(hit.id)) setSels([hit.id]);
+  };
   const removeSel = () => {
     setEditing(null);
     setEls((a) => a.filter((x) => !sels.includes(x.id)));
@@ -1612,7 +1635,7 @@ export default function CanvasEditor() {
           <Tip label={tr("Incolla")} hint="Ctrl+V"><button className={iconBtn} aria-label={tr("Incolla")} disabled={!hasClip} onClick={pasteClip}><Icon d={ICONS.paste} className="size-[18px]" /></button></Tip>
           <Tip label={tr("Salva come complemento")} hint={tr("Lo ritrovi in ogni progetto")}><button className={iconBtn} aria-label={tr("Salva come complemento")} onClick={() => { setPanel("parts"); setTab("tools"); }}><Icon d={ICONS.puzzle} className="size-[18px]" /></button></Tip>
           {sels.length > 1 && <Tip label={tr("Raggruppa")} hint={tr("Ctrl+G: si spostano insieme")}><button className={iconBtn} aria-label={tr("Raggruppa")} onClick={group}><Icon d={ICONS.group} className="size-[18px]" /></button></Tip>}
-          {selEls.some((x) => x.group) && <Tip label={tr("Separa")} hint={tr("Ctrl+Maiusc+G")}><button className={iconBtn} aria-label={tr("Separa")} onClick={ungroup}><Icon d={ICONS.ungroup} className="size-[18px]" /></button></Tip>}
+          {selEls.some((x) => x.group) && <Tip label={tr(sels.length === 1 ? "Togli dal gruppo" : "Separa")} hint={sels.length === 1 ? tr("Gli altri restano uniti") : tr("Ctrl+Maiusc+G")}><button className={iconBtn} aria-label={tr(sels.length === 1 ? "Togli dal gruppo" : "Separa")} onClick={ungroup}><Icon d={ICONS.ungroup} className="size-[18px]" /></button></Tip>}
           <Tip label={tr("Elimina")} hint={tr("Canc")}><button className={iconBtn} aria-label={tr("Elimina")} onClick={removeSel}><Icon d={ICONS.trash} className="size-[18px]" /></button></Tip>
         </div>
       </Block>
@@ -1995,7 +2018,7 @@ export default function CanvasEditor() {
                     setLayerDrag(null);
                   }}
                   onPointerCancel={() => { layerPress.current = null; setLayerDrag(null); }}
-                  onClick={(ev) => { if (layerClickBlock.current) { layerClickBlock.current = false; return; } pick(e.id, ev.shiftKey || ev.ctrlKey || ev.metaKey); }}>
+                  onClick={(ev) => { if (layerClickBlock.current) { layerClickBlock.current = false; return; } const add = ev.shiftKey || ev.ctrlKey || ev.metaKey; if (!add && sels.length > 1 && sels.includes(e.id)) setSels([e.id]); else pick(e.id, add); }}>
                   <span aria-hidden className="mr-2 inline-grid size-5 place-items-center align-[-5px] text-ink/60">
                     {e.type === "text" ? <TextTIcon size={16} weight="bold" />
                       : e.type === "image" ? <ImageIcon size={16} weight="fill" />
@@ -2303,7 +2326,7 @@ export default function CanvasEditor() {
               {guides.v.map((x) => <Line key={"v" + x} points={[x, 0, x, h]} stroke={PALETTE[1].hex} strokeWidth={1.2 / zoom} dash={[4 / zoom, 3 / zoom]} listening={false} />)}
               {guides.h.map((y) => <Line key={"h" + y} points={[0, y, w, y]} stroke={PALETTE[1].hex} strokeWidth={1.2 / zoom} dash={[4 / zoom, 3 / zoom]} listening={false} />)}
               {marquee && <Rect x={marquee.x} y={marquee.y} width={marquee.w} height={marquee.h} fill={PALETTE[1].hex} opacity={0.18} stroke={PALETTE[1].hex} strokeWidth={1 / zoom} listening={false} />}
-              <Transformer ref={trRef} onDblClick={(e) => trDblClick(e.target)} onDblTap={(e) => trDblClick(e.target)} shouldOverdrawWholeArea borderStroke={PALETTE[1].hex} anchorStroke={PALETTE[1].hex} anchorFill="#fff" anchorSize={coarse ? 26 : 10} anchorCornerRadius={coarse ? 13 : 0} rotateAnchorOffset={coarse ? 40 : 50} rotateEnabled keepRatio={false} enabledAnchors={onlyLines ? ["middle-left", "middle-right"] : ALL_ANCHORS} boundBoxFunc={(o, n) => (n.width < 5 || (!onlyLines && n.height < 5) ? o : n)} />
+              <Transformer ref={trRef} onClick={trClick} onTap={trClick} onDblClick={(e) => trDblClick(e.target)} onDblTap={(e) => trDblClick(e.target)} shouldOverdrawWholeArea borderStroke={PALETTE[1].hex} anchorStroke={PALETTE[1].hex} anchorFill="#fff" anchorSize={coarse ? 26 : 10} anchorCornerRadius={coarse ? 13 : 0} rotateAnchorOffset={coarse ? 40 : 50} rotateEnabled keepRatio={false} enabledAnchors={onlyLines ? ["middle-left", "middle-right"] : ALL_ANCHORS} boundBoxFunc={(o, n) => (n.width < 5 || (!onlyLines && n.height < 5) ? o : n)} />
             </Layer>
           </Stage>
           {editEl && (
@@ -2345,7 +2368,7 @@ export default function CanvasEditor() {
         <div className="fixed inset-x-2 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] flex flex-wrap justify-center gap-2 rounded-2xl bg-surface/95 p-2 shadow-lg ring-1 ring-laguna/60 backdrop-blur md:hidden">
           <button className={secondary} onClick={duplicateSel}><Icon d={ICONS.copy} className="size-4" />{tr("Duplica")}</button>
           {sels.length > 1 && <button className={secondary} onClick={group}><Icon d={ICONS.group} className="size-4" />{tr("Raggruppa")}</button>}
-          {selEls.some((x) => x.group) && <button className={secondary} onClick={ungroup}><Icon d={ICONS.ungroup} className="size-4" />{tr("Separa")}</button>}
+          {selEls.some((x) => x.group) && <button className={secondary} onClick={ungroup}><Icon d={ICONS.ungroup} className="size-4" />{tr(sels.length === 1 ? "Togli dal gruppo" : "Separa")}</button>}
           <button className={secondary} onClick={removeSel}><Icon d={ICONS.trash} className="size-4" />{tr("Elimina")}</button>
         </div>
       )}

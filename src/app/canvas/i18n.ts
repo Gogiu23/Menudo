@@ -22,6 +22,8 @@ const ES: Record<string, string> = {
   "L'archivio non è disponibile su questo browser.": "El archivo no está disponible en este navegador.",
   "Senza nome": "Sin nombre",
   "Minute": "Minutas",
+  "Togli dal gruppo": "Sacar del grupo",
+  "Gli altri restano uniti": "Los demás siguen unidos",
   "Titolo del progetto": "Título del proyecto",
   "2 per foglio A4": "2 por hoja A4",
   "Le minute si stampano a misura esatta, due per foglio A4.": "Las minutas se imprimen a medida exacta, dos por hoja A4.",
