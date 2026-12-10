@@ -426,15 +426,27 @@ export default function CanvasEditor() {
   }, [page]);
   // Cambiar de papel. Con una minuta se parte de 2 copias por folio (lo habitual) y al salir de ella de 1. El diseño se adapta
   // solo (fit.ts): las páginas que salen de la carta se vuelven a maquetar para ese papel, igual que en el editor simple (también
-  // las minutas), con el estilo que se les cambió; lo demás se ajusta por bloques. Es un paso del historial: «Annulla» lo deshace
+  // las minutas), con el estilo que se les cambió; lo demás se ajusta por bloques. Es un paso del historial: «Annulla» lo deshace.
+  // Si se cambia de papel varias veces seguidas sin tocar nada, cada cambio parte del diseño original (fitBase), no del último
+  // ajuste: así no se va acumulando y volver al papel de partida lo deja exactamente como estaba
+  const fitBase = useRef<{ paper: Paper; pages: El[][]; result: El[][] } | null>(null);
   const changePaper = (p: Paper) => {
     if (p === paper) return;
-    const [from, to] = [PAPERS[paper], PAPERS[p]];
     setPaper(p);
     if (isMinuta(p)) setCopies(2);
     else if (isMinuta(paper)) setCopies(1);
-    if (isStarter(hist.pages)) return setPages(() => [starter(to.w)]);
-    if (!hist.pages.some((pg) => pageKind(pg))) return setPages((pages) => pages.map((pg) => fitPage(pg, from, to)));
+    if (isStarter(hist.pages)) {
+      fitBase.current = null;
+      return setPages(() => [starter(PAPERS[p].w)]);
+    }
+    const base = fitBase.current && fitBase.current.result === hist.pages ? fitBase.current : { paper, pages: hist.pages, result: hist.pages };
+    const apply = (next: El[][]) => {
+      fitBase.current = { paper: base.paper, pages: base.pages, result: next };
+      setPages(() => next);
+    };
+    const [from, to] = [PAPERS[base.paper], PAPERS[p]];
+    if (base.paper === p) return apply(base.pages); // de vuelta al papel de partida: el diseño tal cual
+    if (!base.pages.some((pg) => pageKind(pg))) return apply(base.pages.map((pg) => fitPage(pg, from, to)));
     run(async () => {
       const menu = readSavedMenu();
       let templates: MenuTemplates = null;
@@ -442,7 +454,7 @@ export default function CanvasEditor() {
         const t = await menuToPages(menu, p, tr("Tavolo n.:"));
         templates = { content: t[t.length - 1], cover: t.length > 1 ? t[0] : undefined };
       }
-      setPages((pages) => adaptPages(pages, from, to, templates));
+      apply(adaptPages(base.pages, from, to, templates));
     });
   };
   const addPage = () => {

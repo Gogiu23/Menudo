@@ -3,12 +3,15 @@ import type { El } from "./model";
 /* Ajusta el diseño de una página a otro tamaño de papel (al cambiar el papel en el editor avanzado).
 
    Se mueve por bloques: cada grupo (una sección de la carta importada, un complemento…) o cada elemento suelto es un bloque.
-   - Su centro se lleva a la misma posición relativa de la hoja nueva (en cada eje por separado), así el diseño se reparte por
-     toda la hoja aunque cambie la proporción (de A4 a una minuta, alta y estrecha).
-   - Su interior se escala igual en los dos ejes (k = el menor de los dos factores): no se deforma nada, las líneas de puntos
-     siguen alineadas con los precios y el bloque no se sale de la hoja.
-   - Rectángulos, baldosas y líneas que ocupan todo el ancho (o el alto) se estiran de borde a borde y siguen pegados al borde
-     que tocaban (bandas de mayólica, fondos). Una foto que cubre la hoja la sigue cubriendo, sin deformarse. */
+   - Tamaño: todo se escala con el ancho del papel, igual en los dos ejes (no se deforma nada y las líneas de puntos siguen
+     alineadas con los precios), así el diseño guarda su proporción respecto a la hoja. Solo si a esa escala no cabe a lo alto
+     se reduce lo justo.
+   - Alto: los bloques se ordenan en franjas (de arriba abajo) y lo que cambia de alto lo absorben los huecos entre ellas, que se
+     estiran o se encogen. Así, de una minuta a otra más baja el texto no se encoge: se juntan las secciones.
+   - En el ancho, cada bloque conserva la posición relativa de su centro.
+   - Rectángulos, baldosas y líneas de borde a borde se estiran y siguen pegados a su borde (bandas de mayólica, fondos). Una
+     foto que cubre la hoja la sigue cubriendo, sin deformarse.
+   Con la escala del ancho, ir y volver entre dos papeles deja el diseño como estaba. */
 
 type Size = { w: number; h: number };
 const NEAR = 0.02; // «ocupa todo el lado» o «toca el borde»: dentro del 2 % del lado
@@ -42,11 +45,13 @@ const spans = (e: El, from: Size) =>
   !e.rotation && (e.type === "rect" || e.type === "tiles" || e.type === "line") && (e.width >= from.w * (1 - NEAR) || e.height >= from.h * (1 - NEAR));
 const covers = (e: El, from: Size) => !e.rotation && e.type === "image" && e.width >= from.w * (1 - NEAR) && e.height >= from.h * (1 - NEAR);
 
+// Hueco mínimo entre franjas al comprimir en vertical: un tercio de lo que mediría a escala (no se juntan del todo)
+const MIN_GAP = 0.35;
+
 export function fitPage(page: El[], from: Size, to: Size): El[] {
   const sx = to.w / from.w;
   const sy = to.h / from.h;
   if (Math.abs(sx - 1) < 1e-9 && Math.abs(sy - 1) < 1e-9) return page;
-  const k = Math.min(sx, sy);
 
   const units = new Map<string, El[]>();
   for (const e of page) {
@@ -55,6 +60,9 @@ export function fitPage(page: El[], from: Size, to: Size): El[] {
   }
 
   const done = new Map<string, El>();
+  // Bloques que se colocan por franjas; las bandas de borde a borde entran también (ocupan su alto arriba o abajo)
+  type Block = { els: El[]; band: boolean; x0: number; y0: number; x1: number; y1: number };
+  const blocks: Block[] = [];
   for (const els of units.values()) {
     const one = els.length === 1 ? els[0] : null;
     if (one && covers(one, from)) {
@@ -64,23 +72,64 @@ export function fitPage(page: El[], from: Size, to: Size): El[] {
       done.set(one.id, { ...s, x: (one.x + one.width / 2) * sx - s.width / 2, y: (one.y + one.height / 2) * sy - s.height / 2 });
       continue;
     }
-    if (one && spans(one, from)) {
-      const s = scaled(one, k);
+    if (one && spans(one, from) && one.height >= from.h * (1 - NEAR)) {
+      // fondo o franja vertical de todo el alto: se estira de arriba abajo (y de lado a lado si también ocupa el ancho)
       const fullW = one.width >= from.w * (1 - NEAR);
-      const fullH = one.height >= from.h * (1 - NEAR);
+      const s = scaled(one, Math.min(sx, sy));
       const w = fullW ? one.width * sx : s.width;
-      const h = fullH ? one.height * sy : s.height;
-      done.set(one.id, { ...s, width: w, height: h, x: fullW ? one.x * sx : place(one.x, one.width, w, from.w, to.w, sx), y: fullH ? one.y * sy : place(one.y, heightOf(one), h, from.h, to.h, sy) });
+      done.set(one.id, { ...s, width: w, height: one.height * sy, x: fullW ? one.x * sx : place(one.x, one.width, w, from.w, to.w, sx), y: one.y * sy });
       continue;
     }
-    // Bloque: su centro va a la misma posición relativa; dentro, todo a escala k alrededor de ese centro
-    const x0 = Math.min(...els.map((e) => e.x));
-    const x1 = Math.max(...els.map((e) => e.x + e.width));
-    const y0 = Math.min(...els.map((e) => e.y));
-    const y1 = Math.max(...els.map((e) => e.y + heightOf(e)));
-    const [cx, cy] = [(x0 + x1) / 2, (y0 + y1) / 2];
-    for (const e of els) done.set(e.id, { ...scaled(e, k), x: cx * sx + (e.x - cx) * k, y: cy * sy + (e.y - cy) * k });
+    blocks.push({
+      els,
+      band: !!one && spans(one, from),
+      x0: Math.min(...els.map((e) => e.x)),
+      x1: Math.max(...els.map((e) => e.x + e.width)),
+      y0: Math.min(...els.map((e) => e.y)),
+      y1: Math.max(...els.map((e) => e.y + heightOf(e))),
+    });
   }
+  if (!blocks.length) return page.map((e) => done.get(e.id) ?? e);
+
+  // Franjas: bloques que se solapan en vertical (p. ej. el recuadro de mesa junto al título) van en la misma franja
+  const sorted = [...blocks].sort((p, q) => p.y0 - q.y0);
+  const bands: { top: number; bottom: number; blocks: Block[] }[] = [];
+  for (const bl of sorted) {
+    const last = bands[bands.length - 1];
+    if (last && bl.y0 < last.bottom - 1e-6) {
+      last.bottom = Math.max(last.bottom, bl.y1);
+      last.blocks.push(bl);
+    } else bands.push({ top: bl.y0, bottom: bl.y1, blocks: [bl] });
+  }
+  // Huecos: antes de la primera franja, entre franjas y después de la última
+  const gaps = bands.map((bd, i) => Math.max(0, bd.top - (i ? bands[i - 1].bottom : 0)));
+  gaps.push(Math.max(0, from.h - bands[bands.length - 1].bottom));
+  const B = bands.reduce((a, bd) => a + (bd.bottom - bd.top), 0);
+  const G = gaps.reduce((a, g) => a + g, 0);
+
+  // Escala: la del ancho (el diseño guarda su proporción respecto al papel). Si con ella no cabe a lo alto ni juntando los
+  // huecos hasta MIN_GAP, se reduce lo justo. Los huecos se estiran o se encogen para llenar el alto nuevo
+  const kv = to.h / Math.max(1e-6, B + MIN_GAP * G);
+  const k = Math.min(sx, kv);
+  const gamma = G > 0 ? Math.max(0, (to.h - k * B) / G) : 0;
+
+  let y = gaps[0] * gamma;
+  bands.forEach((bd, i) => {
+    for (const bl of bd.blocks) {
+      const cx = (bl.x0 + bl.x1) / 2;
+      for (const e of bl.els) {
+        const s = scaled(e, k);
+        const ny = y + (e.y - bd.top) * k;
+        if (bl.band) {
+          // banda de borde a borde: de lado a lado; si no, pegada al borde que tocaba o por su centro
+          const fullW = e.width >= from.w * (1 - NEAR);
+          const w = fullW ? e.width * sx : s.width;
+          done.set(e.id, { ...s, width: w, x: fullW ? e.x * sx : place(e.x, e.width, w, from.w, to.w, sx), y: ny });
+        } else done.set(e.id, { ...s, x: cx * sx + (e.x - cx) * k, y: ny }); // su centro, a la misma posición relativa del ancho
+      }
+    }
+    y += (bd.bottom - bd.top) * k + gaps[i + 1] * gamma;
+  });
   return page.map((e) => done.get(e.id) ?? e);
 }
 

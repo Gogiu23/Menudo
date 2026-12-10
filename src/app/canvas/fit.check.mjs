@@ -40,14 +40,40 @@ const k = 95 / 210;
 near(m.d.x - (m.n.x + m.n.width), (62 - 60) * k, "hueco nombre → puntos");
 near(m.d.y - m.n.y, (104 - 100) * k, "altura de los puntos respecto al nombre");
 near(m.p.x - (m.d.x + m.d.width), (165 - 162) * k, "hueco puntos → precio");
-// y se reparte en vertical por la hoja más alta: el centro de la sección (y de 100 a 107 mm) va a la misma altura relativa
-const cy = (100 + 107) / 2;
-near(m.n.y, cy * (270 / 297) + (100 - cy) * k, "altura de la sección en la minuta");
+// y en vertical sigue entre el título y la banda de abajo, con los huecos estirados para llenar la hoja más alta
+assert.ok(m.n.y > m.t.y + m.t.fontSize && m.n.y + 7 * k < m.bot.y, "la sección sigue entre el título y el pie");
+assert.ok(m.n.y - (m.t.y + 15 * k) > (100 - 35) * k, "el hueco entre título y sección se estira");
 
 // Una foto que cubre la hoja la sigue cubriendo, sin deformarse
 const photo = { ...base, id: "ph", type: "image", x: 0, y: 0, width: 210, height: 297, src: "data:" };
 const [ph] = fitPage([photo], A4, M27);
 assert.ok(ph.x <= 0.01 && ph.y <= 0.01 && ph.x + ph.width >= 94.99 && ph.y + ph.height >= 269.99, "la foto cubre la minuta");
 near(ph.width / ph.height, 210 / 297, "la foto conserva su proporción");
+
+// Entre minutas (27 × 9,5 → 19,5 × 10): casi el mismo ancho y mucho menos alto. El texto no se encoge: sigue al ancho
+// (×100/95) y lo que sobra de alto lo pierden los huecos
+const M19 = { w: 100, h: 195 };
+const mini = fitPage(page, A4, M27); // un diseño ya en minuta 27 × 9,5
+const m19 = Object.fromEntries(fitPage(mini, M27, M19).map((e) => [e.id, e]));
+const m27 = Object.fromEntries(mini.map((e) => [e.id, e]));
+near(m19.t.fontSize, m27.t.fontSize * (100 / 95), "27 → 19,5: el título sigue al ancho, no encoge");
+for (const e of Object.values(m19)) assert.ok(e.y >= -0.01 && e.y + (e.type === "line" ? 0 : e.height) <= 195.01, `${e.id} dentro del alto de 19,5 × 10`);
+near(m19.bot.y + m19.bot.height, 195, "banda de abajo pegada al pie en 19,5 × 10");
+// Ir y volver muchas veces no lo va encogiendo: vuelve igual
+let cur = mini;
+for (let i = 0; i < 6; i++) cur = fitPage(fitPage(cur, M27, M19), M19, M27);
+const back = Object.fromEntries(cur.map((e) => [e.id, e]));
+for (const id of Object.keys(m27)) {
+  near(back[id].x, m27[id].x, `${id}: x igual tras 6 idas y vueltas`);
+  near(back[id].y, m27[id].y, `${id}: y igual tras 6 idas y vueltas`);
+  near(back[id].width, m27[id].width, `${id}: ancho igual tras 6 idas y vueltas`);
+}
+near(back.t.fontSize, m27.t.fontSize, "título igual tras 6 idas y vueltas");
+
+// Si a la escala del ancho no cabe a lo alto (diseño que llena la hoja), se reduce lo justo y nada se sale
+const tall = Array.from({ length: 12 }, (_, i) => ({ ...base, id: `r${i}`, type: "text", x: 10, y: 5 + i * 22, width: 75, height: 20, text: "x", fontSize: 8, fill: "#000", fontFamily: "sans", bold: false, italic: false, align: "left" }));
+const short = fitPage(tall, M27, M19);
+for (const e of short) assert.ok(e.y >= -0.01 && e.y + e.height <= 195.01, `${e.id} cabe en el alto`);
+assert.ok(short[0].fontSize < 8 * (100 / 95), "se reduce un poco porque no cabía");
 
 console.log("fitPage: ok");
