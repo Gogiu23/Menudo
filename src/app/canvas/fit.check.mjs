@@ -76,4 +76,12 @@ const short = fitPage(tall, M27, M19);
 for (const e of short) assert.ok(e.y >= -0.01 && e.y + e.height <= 195.01, `${e.id} cabe en el alto`);
 assert.ok(short[0].fontSize < 8 * (100 / 95), "se reduce un poco porque no cabía");
 
+// A4 → A4 girado (horizontal) y → Storia 9:16: todo dentro de la hoja, bandas de borde a borde y en sus bordes
+for (const to of [{ w: 297, h: 210 }, { w: 285.75, h: 508 }, { w: 508, h: 285.75 }]) {
+  const r = Object.fromEntries(fitPage(page, A4, to).map((e) => [e.id, e]));
+  for (const e of Object.values(r)) assert.ok(e.x >= -0.01 && e.x + e.width <= to.w + 0.01 && e.y >= -0.01 && e.y + e.height <= to.h + 0.01, `${e.id} dentro de ${to.w}×${to.h}`);
+  near(r.top.width, to.w, `banda arriba de borde a borde en ${to.w}×${to.h}`);
+  near(r.bot.y + r.bot.height, to.h, `banda abajo al pie en ${to.w}×${to.h}`);
+}
+
 console.log("fitPage: ok");

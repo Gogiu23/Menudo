@@ -10,7 +10,7 @@ import type Konva from "konva";
    Fase 2: panel de propiedades completo y panel de capas (orden, ocultar, bloquear, duplicar).
    Todas las medidas del modelo están en mm; el Stage se escala para mostrarlas. */
 
-import { common, Copies, COPIES, COPY_NAMES, El, FONTS, FontKey, fontFamily, type FreeDoc, type Link as MenuLink, fontStyleOf, fillGrad, Grad, gradEnd, gradPoints, TRANSPARENT, LEGACY_WHITE, newText, PALETTE, PAPER_WHITE, PAPERS, Paper, isMinuta, paperName, SHAPES, ShapeKind, sheetFor, strokeGrad, tilePattern, tileScale, uid } from "./model";
+import { common, Copies, COPIES, COPY_NAMES, El, FONTS, FontKey, fontFamily, type FreeDoc, type Link as MenuLink, fontStyleOf, fillGrad, Grad, gradEnd, gradPoints, TRANSPARENT, LEGACY_WHITE, newText, PALETTE, PAPER_WHITE, PAPERS, Paper, BASES, basePaper, isDigital, isLandscape, isMinuta, isSquare, paperName, pxSize, rotated, SHAPES, ShapeKind, sheetFor, strokeGrad, tilePattern, tileScale, uid } from "./model";
 import { designs, parts, type Design, type Part } from "./archive";
 import { readClip, writeClip } from "./clipboard";
 import { adaptPages, fitPage, pageKind, type MenuTemplates } from "./fit";
@@ -316,7 +316,11 @@ function SheetIcon({ paper, copies, px = 26 }: { paper: Paper; copies: Copies; p
   );
 }
 // Tamaño del dibujo de cada papel A en su pastilla: más grande cuanto mayor es el papel
-const PAPER_PX: Partial<Record<Paper, number>> = { A5: 15, A4: 18, A3: 22, A2: 26 };
+const PAPER_PX: Partial<Record<string, number>> = { A6: 13, A5: 15, A4: 18, A3: 22, A2: 26 };
+// Formatos digitales: tamaño del dibujo de su pastilla
+const DIGITAL_PX: Partial<Record<string, number>> = { IG1: 18, IG45: 20, IGS: 24, TV: 26 };
+// Nombre de cada copia en el folio (para los números de mesa): con 2 copias una encima de otra, arriba y abajo
+const copyNames = (copies: Copies, rows: number) => (copies === 2 && rows === 2 ? ["In alto", "In basso"] : COPY_NAMES[copies]);
 
 export default function CanvasEditor() {
   const [init] = useState(load);
@@ -338,7 +342,7 @@ export default function CanvasEditor() {
   const [aiMsg, setAiMsg] = useState("");
   const createTemplate = async () => {
     const q = aiPrompt.trim();
-    if (isMinuta(paper)) return setAiMsg(tr("I modelli IA sono per i fogli A2–A5: per le minute importa il menù o disegna a mano."));
+    if (isMinuta(paper) || isDigital(paper) || isLandscape(paper)) return setAiMsg(tr("I modelli IA sono per i fogli A in verticale: per gli altri formati importa il menù o disegna a mano."));
     if (q.length < 3) return setAiMsg(tr("Scrivi almeno qualche parola."));
     setAiBusy(true);
     setAiMsg("");
@@ -434,7 +438,7 @@ export default function CanvasEditor() {
     if (p === paper) return;
     setPaper(p);
     if (isMinuta(p)) setCopies(2);
-    else if (isMinuta(paper)) setCopies(1);
+    else if (isMinuta(paper) || isDigital(p)) setCopies(1);
     if (isStarter(hist.pages)) {
       fitBase.current = null;
       return setPages(() => [starter(PAPERS[p].w)]);
@@ -963,9 +967,11 @@ export default function CanvasEditor() {
   const render = (n: number) => {
     const stage = stageRef.current!;
     const tr = trRef.current!;
-    const targetW = (w / MM_PER_INCH) * DPI;
-    const targetH = (h / MM_PER_INCH) * DPI;
-    const k = Math.min(1, Math.sqrt(MAX_PIXELS / (targetW * targetH * n))); // n copias = n veces los píxeles
+    // Formatos digitales: los píxeles exactos del formato (1080 × 1920…), no 300 ppp
+    const px = pxSize(paper);
+    const targetW = px ? px[0] : (w / MM_PER_INCH) * DPI;
+    const targetH = px ? px[1] : (h / MM_PER_INCH) * DPI;
+    const k = px ? 1 : Math.min(1, Math.sqrt(MAX_PIXELS / (targetW * targetH * n))); // n copias = n veces los píxeles
     tr.visible(false);
     try {
       return { url: stage.toDataURL({ pixelRatio: (targetW * k) / (w * zoom), mimeType: "image/png" }), dpi: Math.round(DPI * k) };
@@ -1003,13 +1009,21 @@ export default function CanvasEditor() {
       urls.push(r.url);
       dpi = r.dpi;
     }
-    if (copies === 1 && !isMinuta(paper)) return { url: urls[0], dpi };
+    const px = pxSize(paper);
+    if (copies === 1 && !isMinuta(paper) && !px) return { url: urls[0], dpi };
     const ims = await Promise.all(urls.map(async (u) => {
       const im = new window.Image();
       im.src = u;
       await im.decode();
       return im;
     }));
+    if (px) {
+      // Digital: la imagen a los píxeles exactos del formato (el lienzo en pantalla puede redondear uno de más o de menos)
+      const c = document.createElement("canvas");
+      [c.width, c.height] = px;
+      c.getContext("2d")!.drawImage(ims[0], 0, 0, px[0], px[1]);
+      return { url: c.toDataURL("image/png"), dpi };
+    }
     // El folio se dibuja en mm: cada copia va donde le toca y con las minutas queda margen blanco alrededor (ox, oy)
     const k = ims[0].width / w; // píxeles por mm de cada copia
     const c = document.createElement("canvas");
@@ -1612,10 +1626,9 @@ export default function CanvasEditor() {
     const c = bgGrad && bgGrad.to !== TRANSPARENT ? bgGrad.to : bg;
     return /^#f{6}$/i.test(c) || c.toLowerCase() === PAPER_WHITE ? "#d3e3ff" : `color-mix(in oklab, ${c} 35%, white)`;
   })();
-  const canvasBg = (dark
-    ? { backgroundColor: "#ffffff", "--canvas-dot": "#d3dae6" }
-    // Varios colores claros que se van alternando (canvas-drift, globals.css); el primero, el de la hoja
-    : { backgroundColor: "#ffffff", backgroundImage: `radial-gradient(#c5d3ea 1px, transparent 1px), linear-gradient(135deg, ${tint} 0%, #ffffff 18%, #d6e4ff 34%, #ffffff 46%, #e8defc 60%, #ffffff 72%, #d4f2e8 84%, #ffe3d1 100%)`, backgroundSize: "16px 16px, 400% 400%" }) as React.CSSProperties;
+  // Varios colores claros que se van alternando (canvas-drift, globals.css); el primero, el de la hoja. Igual en modo oscuro:
+  // la mesa del editor libre es clara en los dos temas, ahora también con el color en movimiento
+  const canvasBg = { backgroundColor: "#ffffff", "--canvas-dot": "#d3dae6", backgroundImage: `radial-gradient(#c5d3ea 1px, transparent 1px), linear-gradient(135deg, ${tint} 0%, #ffffff 18%, #d6e4ff 34%, #ffffff 46%, #e8defc 60%, #ffffff 72%, #d4f2e8 84%, #ffe3d1 100%)`, backgroundSize: "16px 16px, 400% 400%" } as React.CSSProperties;
   const properties = sels.length > 0 && (
     <div>
       <div className="bg-brand px-5 pt-6 pb-5 text-white">
@@ -1906,35 +1919,65 @@ export default function CanvasEditor() {
             <ColorRow value={bg} onChange={setBg} tr={tr} label={bgGrad ? tr("Colore iniziale") : tr("Colore della carta")} />
             <GradientControls fill={bg} grad={bgGrad} onChange={setBgGrad} tr={tr} />
           </fieldset>
+          {!isSquare(paper) && (
+            <Seg label={tr("Orientamento")} value={isLandscape(paper) ? "h" : "v"} onChange={(v) => v !== (isLandscape(paper) ? "h" : "v") && changePaper(rotated(paper))} options={[["v", tr("Verticale")], ["h", tr("Orizzontale")]] as const} />
+          )}
           <fieldset>
             <legend className="mb-1.5 text-sm font-semibold">{tr("Carta")}</legend>
             <div className="flex flex-wrap gap-2">
-              {(Object.keys(PAPERS) as Paper[]).filter((p) => !isMinuta(p)).map((p) => (
-                <label key={p} className={pillOpt(paper === p)}>
-                  <input type="radio" name="paper" className="sr-only" checked={paper === p} onChange={() => changePaper(p)} />
-                  <SheetIcon paper={p} copies={1} px={PAPER_PX[p]} />
-                  {p} <span className="font-normal opacity-80">({PAPERS[p].w} × {PAPERS[p].h} mm)</span>
-                </label>
-              ))}
+              {BASES.filter((b) => !isMinuta(b) && !isDigital(b)).map((b) => {
+                const p = (isLandscape(paper) ? `${b}r` : b) as Paper; // se mantiene la orientación elegida
+                return (
+                  <label key={b} className={pillOpt(paper === p)}>
+                    <input type="radio" name="paper" className="sr-only" checked={paper === p} onChange={() => changePaper(p)} />
+                    <SheetIcon paper={p} copies={1} px={PAPER_PX[b]} />
+                    {b} <span className="font-normal opacity-80">({PAPERS[p].w} × {PAPERS[p].h} mm)</span>
+                  </label>
+                );
+              })}
             </div>
           </fieldset>
           <fieldset>
             <legend className="mb-1.5 text-sm font-semibold">{tr("Minute")}</legend>
             <div className="flex flex-wrap gap-2">
-              {(Object.keys(PAPERS) as Paper[]).filter(isMinuta).map((p) => (
-                <label key={p} className={pillOpt(paper === p)}>
-                  <input type="radio" name="paper" className="sr-only" checked={paper === p} onChange={() => changePaper(p)} />
-                  <SheetIcon paper={p} copies={2} px={30} />
-                  <span className="flex flex-col leading-tight">
-                    {paperName(p)}
-                    <span className="text-xs font-normal opacity-80">{PAPERS[p].w} × {PAPERS[p].h} mm · {tr("2 per foglio A4")}</span>
-                  </span>
-                </label>
-              ))}
+              {BASES.filter(isMinuta).map((b) => {
+                const p = (isLandscape(paper) ? `${b}r` : b) as Paper;
+                return (
+                  <label key={b} className={pillOpt(paper === p)}>
+                    <input type="radio" name="paper" className="sr-only" checked={paper === p} onChange={() => changePaper(p)} />
+                    <SheetIcon paper={p} copies={2} px={30} />
+                    <span className="flex flex-col leading-tight">
+                      {tr(paperName(p))}
+                      <span className="text-xs font-normal opacity-80">{PAPERS[p].w} × {PAPERS[p].h} mm · {tr("2 per foglio A4")}</span>
+                    </span>
+                  </label>
+                );
+              })}
             </div>
             {isMinuta(paper) && <p className="mt-2 text-sm text-ink/65">{tr("Le minute si stampano a misura esatta, due per foglio A4.")}</p>}
           </fieldset>
           <fieldset>
+            <legend className="mb-1.5 text-sm font-semibold">{tr("Digitale")}</legend>
+            <div className="flex flex-wrap gap-2">
+              {BASES.filter(isDigital).map((b) => {
+                // Cada formato digital con su orientación natural (la Storia en vertical, lo Schermo en horizontal); si ya es este, se respeta la elegida
+                const p = basePaper(paper) === b ? paper : b;
+                const [pw, ph] = pxSize(p)!;
+                return (
+                  <label key={b} className={pillOpt(paper === p)}>
+                    <input type="radio" name="paper" className="sr-only" checked={paper === p} onChange={() => changePaper(p)} />
+                    <SheetIcon paper={p} copies={1} px={DIGITAL_PX[b]} />
+                    <span className="flex flex-col leading-tight">
+                      {tr(paperName(p))}
+                      <span className="text-xs font-normal opacity-80">{pw} × {ph} px</span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+            {isDigital(paper) && <p className="mt-2 text-sm text-ink/65">{tr("Per i social e gli schermi: il PNG esce alla misura esatta in pixel.")}</p>}
+          </fieldset>
+          {!isDigital(paper) && <fieldset>
             <legend className="mb-1.5 text-sm font-semibold">{tr("Copie per foglio")}</legend>
             <div className="flex flex-wrap gap-2">
               {COPIES.map((n) => {
@@ -1951,16 +1994,16 @@ export default function CanvasEditor() {
             <div className="mt-3 flex items-center gap-3 rounded-lg bg-laguna/20 p-2.5 text-ink/80">
               <SheetIcon paper={paper} copies={copies} px={48} />
               <p className="text-sm">
-                {tr("Foglio:")} {sheet.name} {tr(sheet.landscape ? "orizzontale" : "verticale")} ({sheet.w} × {sheet.h} mm)
+                {tr("Foglio:")} {paperName(sheet.name)} {tr(sheet.landscape ? "orizzontale" : "verticale")} ({sheet.w} × {sheet.h} mm)
                 <br />
-                <span className="font-semibold">{copies === 1 ? `1 × ${paperName(paper)}` : `${copies} × ${paperName(paper)}`}</span>
+                <span className="font-semibold">{copies} × {tr(paperName(paper))}{isLandscape(paper) && !isMinuta(paper) ? ` ${tr("orizzontale")}` : ""}</span>
               </p>
             </div>
-          </fieldset>
+          </fieldset>}
           {hasTable && (
             <fieldset className="space-y-3">
               <legend className="mb-1.5 text-sm font-semibold">{tr("Numeri di tavolo")}</legend>
-              {COPY_NAMES[copies].map((where, c) => (
+              {copyNames(copies, sheet.rows).map((where, c) => (
                 <label key={c} className="flex items-center justify-between gap-2 text-sm">
                   {tr(where)}
                   <span className="glow glow-soft block w-24 shrink-0 rounded-lg">
@@ -2207,7 +2250,7 @@ export default function CanvasEditor() {
         ))}
       </aside>
 
-      <main ref={wrap} style={canvasBg} className={`${dark ? "" : "canvas-drift"} ${tab === "canvas" ? "block" : "hidden"} canvas min-w-0 flex-1 overflow-auto px-4 pb-40 md:pointer-events-auto md:fixed md:inset-0 md:z-0 md:block md:pt-[116px] md:pr-6 md:pb-6 md:pl-[372px] lg:pr-[316px] lg:pl-[388px]`}>
+      <main ref={wrap} style={canvasBg} className={`canvas-drift ${tab === "canvas" ? "block" : "hidden"} canvas min-w-0 flex-1 overflow-auto px-4 pb-40 md:pointer-events-auto md:fixed md:inset-0 md:z-0 md:block md:pt-[116px] md:pr-6 md:pb-6 md:pl-[372px] lg:pr-[316px] lg:pl-[388px]`}>
         {/* sticky dentro de la zona que se desplaza (no fixed): las bolas quedan dentro de su caja, como en el editor principal */}
         <div className="pointer-events-none sticky top-1/2 z-20 -mb-5 h-0">
           <div role="group" aria-label={`Zoom ${pct}%`} className="pointer-events-auto absolute right-0 flex -translate-y-1/2 flex-col gap-2">

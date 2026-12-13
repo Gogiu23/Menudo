@@ -1,4 +1,4 @@
-import { common, INK, newText, PAPERS, uid, type El, type FontKey, type Paper } from "./model";
+import { isDigital, common, INK, newText, PAPERS, uid, type El, type FontKey, type Paper } from "./model";
 
 /* Importar un PDF (parte pura, sin DOM ni pdfjs: se puede probar en Node).
    Cada página se convierte en: imagen de fondo bloqueada + un parche bloqueado por apartado (tapa el texto original de la imagen)
@@ -28,8 +28,10 @@ export function mapFont(name: string): { font: FontKey; bold: boolean; italic: b
 
 // El papel A más parecido al tamaño real de la página (todas las A tienen la misma proporción)
 export function nearestPaper(wPt: number, hPt: number): Paper {
-  const mm = (Math.min(wPt, hPt) * 25.4) / 72;
-  return (Object.keys(PAPERS) as Paper[]).reduce((a, b) => (Math.abs(Math.log(PAPERS[b].w / mm)) < Math.abs(Math.log(PAPERS[a].w / mm)) ? b : a));
+  // Papel impreso (no digital) más parecido en ancho y alto: un PDF apaisado da el papel girado (A4r…)
+  const [w, h] = [(wPt * 25.4) / 72, (hPt * 25.4) / 72];
+  const d = (p: Paper) => Math.abs(Math.log(PAPERS[p].w / w)) + Math.abs(Math.log(PAPERS[p].h / h));
+  return (Object.keys(PAPERS) as Paper[]).filter((p) => !isDigital(p)).reduce((a, b) => (d(b) < d(a) ? b : a));
 }
 
 // Escala (mm por pt) y desplazamiento para que la página quepa entera y centrada en el papel, sin deformarse

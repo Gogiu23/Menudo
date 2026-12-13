@@ -2450,9 +2450,9 @@ export default function Editor() {
         </header>
 
         {tab === "archive" ? (
-          <main data-scroll="archive" className={`flex flex-1 flex-col gap-4 canvas px-4 py-4 md:overflow-auto md:px-8 md:py-5 ${dark ? "" : "canvas-drift"}`}
-            // Como el lienzo del editor libre: en claro, colores suaves que se van alternando bajo los puntos
-            style={dark ? undefined : { backgroundColor: "#ffffff", backgroundImage: "radial-gradient(#c5d3ea 1px, transparent 1px), linear-gradient(135deg, #d3e3ff 0%, #ffffff 18%, #d6e4ff 34%, #ffffff 46%, #e8defc 60%, #ffffff 72%, #d4f2e8 84%, #ffe3d1 100%)", backgroundSize: "16px 16px, 400% 400%" }}>
+          <main data-scroll="archive" className={`flex flex-1 flex-col gap-4 canvas px-4 py-4 md:overflow-auto md:px-8 md:py-5 canvas-drift`}
+            // Como el lienzo del editor libre: colores suaves que se van alternando bajo los puntos (en oscuro, en tonos profundos)
+            style={dark ? { backgroundColor: "#0b1322", backgroundImage: "radial-gradient(#2a3a58 1px, transparent 1px), linear-gradient(135deg, #10203d 0%, #0b1322 18%, #142a52 34%, #0b1322 46%, #2a1f4d 60%, #0b1322 72%, #0f3a36 84%, #3d2418 100%)", backgroundSize: "16px 16px, 400% 400%" } : { backgroundColor: "#ffffff", backgroundImage: "radial-gradient(#c5d3ea 1px, transparent 1px), linear-gradient(135deg, #d3e3ff 0%, #ffffff 18%, #d6e4ff 34%, #ffffff 46%, #e8defc 60%, #ffffff 72%, #d4f2e8 84%, #ffe3d1 100%)", backgroundSize: "16px 16px, 400% 400%" }}>
             <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 md:flex-row md:items-start">
               {/* Lateral suelto: el archivo y su buscador (se queda fijo al desplazar) */}
               <aside className="flex shrink-0 flex-col gap-4 rounded-2xl bg-surface p-5 shadow-[0_2px_6px_rgb(14_26_43/0.1),0_22px_48px_-12px_rgb(14_26_43/0.38)] ring-1 ring-laguna/50 md:sticky md:top-0 md:w-72">

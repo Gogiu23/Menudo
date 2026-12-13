@@ -1,22 +1,61 @@
 /* Modelo del editor libre: papel, elementos y paleta. Todas las medidas están en mm. */
 
-export type Paper = "A2" | "A3" | "A4" | "A5" | "M27" | "M19";
-export const PAPERS: Record<Paper, { w: number; h: number }> = {
+// Formatos, cada uno en su posición natural: de imprenta (A2–A6), minutas (como las del editor simple, a medida exacta y dos por
+// folio A4) y digitales (para redes y pantallas, en píxeles; se guardan en mm como el resto, a 96 px por pulgada)
+export type BasePaper = "A2" | "A3" | "A4" | "A5" | "A6" | "M27" | "M19" | "IG1" | "IG45" | "IGS" | "TV";
+// Girado 90° (vertical ↔ horizontal): la misma clave con «r» al final («A4r» es el A4 apaisado). Así todo lo que lee las
+// medidas del papel (exportar, miniaturas, el editor simple, ajustar el diseño) sirve igual para la hoja girada
+export type Paper = BasePaper | `${BasePaper}r`;
+const PX_MM = 25.4 / 96;
+const BASE: Record<BasePaper, { w: number; h: number; px?: [number, number] }> = {
   A2: { w: 420, h: 594 },
   A3: { w: 297, h: 420 },
   A4: { w: 210, h: 297 },
   A5: { w: 148, h: 210 },
-  // Minutas, como las del editor simple: a medida exacta (27 × 9,5 cm y 19,5 × 10 cm), de pie, dos por folio A4
+  A6: { w: 105, h: 148 },
   M27: { w: 95, h: 270 },
   M19: { w: 100, h: 195 },
+  IG1: { w: 1080 * PX_MM, h: 1080 * PX_MM, px: [1080, 1080] }, // post de Instagram/Facebook cuadrado
+  IG45: { w: 1080 * PX_MM, h: 1350 * PX_MM, px: [1080, 1350] }, // post vertical 4:5
+  IGS: { w: 1080 * PX_MM, h: 1920 * PX_MM, px: [1080, 1920] }, // historia (Instagram, WhatsApp) 9:16
+  TV: { w: 1920 * PX_MM, h: 1080 * PX_MM, px: [1920, 1080] }, // pantalla o televisor 16:9 (menú digital)
 };
-export const isMinuta = (p: Paper) => p === "M27" || p === "M19";
-export const paperName = (p: Paper) => (p === "M27" ? "Minuta 27 × 9,5 cm" : p === "M19" ? "Minuta 19,5 × 10 cm" : p);
+export const BASES = Object.keys(BASE) as BasePaper[];
+export const PAPERS = Object.fromEntries(
+  BASES.flatMap((b) => [[b, { w: BASE[b].w, h: BASE[b].h }], [`${b}r`, { w: BASE[b].h, h: BASE[b].w }]]),
+) as Record<Paper, { w: number; h: number }>;
+export const basePaper = (p: Paper) => (p.endsWith("r") ? p.slice(0, -1) : p) as BasePaper;
+export const isRotated = (p: Paper) => p.endsWith("r");
+export const rotated = (p: Paper): Paper => (isRotated(p) ? basePaper(p) : (`${p}r` as Paper));
+export const isLandscape = (p: Paper) => PAPERS[p].w > PAPERS[p].h;
+export const isSquare = (p: Paper) => Math.abs(PAPERS[p].w - PAPERS[p].h) < 0.01;
+export const isMinuta = (p: Paper) => basePaper(p) === "M27" || basePaper(p) === "M19";
+export const isDigital = (p: Paper) => !!BASE[basePaper(p)].px;
+// Píxeles exactos de un formato digital (ya girado si toca); null en los de imprenta
+export const pxSize = (p: Paper): [number, number] | null => {
+  const px = BASE[basePaper(p)].px;
+  return px ? (isRotated(p) ? [px[1], px[0]] : px) : null;
+};
+const NAMES: Partial<Record<BasePaper, string>> = {
+  M27: "Minuta 27 × 9,5 cm",
+  M19: "Minuta 19,5 × 10 cm",
+  IG1: "Post 1:1",
+  IG45: "Post 4:5",
+  IGS: "Storia 9:16",
+  TV: "Schermo 16:9",
+};
+// Nombre del formato (sin la orientación): «A4», «Minuta 27 × 9,5 cm», «Storia 9:16»…
+export const paperName = (p: Paper) => NAMES[basePaper(p)] ?? basePaper(p);
 // Las minutas se diseñan al 70 % (como en el editor simple): la página «de diseño» es 1/0,7 más grande y luego se encoge, así el
 // texto y los márgenes guardan la proporción de una carta normal. Las demás se diseñan en A4 y se escalan al papel.
 export const MINUTA_SCALE = 0.7;
+// Las demás se diseñan con la superficie de un A4 (mismo tamaño de letra y márgenes que en A4) y la proporción del papel: en A3 o
+// A5 sale el A4 de siempre (todas las A tienen la misma proporción); en un A4 apaisado, 297 × 210; en una historia, alta y estrecha
 export function designSize(p: Paper) {
-  return isMinuta(p) ? { w: PAPERS[p].w / MINUTA_SCALE, h: PAPERS[p].h / MINUTA_SCALE } : { w: 210, h: 297 };
+  const { w, h } = PAPERS[p];
+  if (isMinuta(p)) return { w: w / MINUTA_SCALE, h: h / MINUTA_SCALE };
+  const s = Math.sqrt((w * h) / (210 * 297));
+  return { w: w / s, h: h / s };
 }
 
 // Misma paleta y tipografías que el editor principal (ver globals.css y layout.tsx)
@@ -183,22 +222,29 @@ export const tileScale = (k: number) => (TILE_UNIT * k * MM_PER_TILE_PX) / (TILE
    2 copias → folio un tamaño mayor en horizontal (2 × A4 = A3); 4 copias → dos tamaños mayor (4 × A5 = A3). */
 export type Copies = 1 | 2 | 4;
 export const COPIES: Copies[] = [1, 2, 4];
-const SIZES: Paper[] = ["A5", "A4", "A3", "A2"];
+const SIZES: BasePaper[] = ["A6", "A5", "A4", "A3", "A2"];
 
+// El folio que se imprime: dónde va cada copia (ox, oy: dónde empieza la primera, en mm). name: el papel del folio
 export function sheetFor(paper: Paper, copies: Copies) {
-  // Minutas: siempre sobre un A4 de pie, con 1 o 2 minutas juntas y centradas (ox, oy: dónde empieza la primera, en mm)
+  const { w, h } = PAPERS[paper];
+  const land = isLandscape(paper);
+  // Digitales: una imagen, sin copias
+  if (isDigital(paper)) return copies === 1 ? { name: paper, landscape: land, w, h, cols: 1, rows: 1, ox: 0, oy: 0 } : null;
+  // Minutas: sobre un A4 con 1 o 2 juntas y centradas; de pie, una al lado de otra; tumbadas, una encima de otra
   if (isMinuta(paper)) {
     if (copies === 4) return null;
-    const a4 = PAPERS.A4;
-    const { w, h } = PAPERS[paper];
-    return { name: "A4" as Paper, landscape: false, w: a4.w, h: a4.h, cols: copies, rows: 1, ox: (a4.w - copies * w) / 2, oy: (a4.h - h) / 2 };
+    const name: Paper = land ? "A4r" : "A4";
+    const a4 = PAPERS[name];
+    const [cols, rows] = land ? [1, copies] : [copies, 1];
+    return { name, landscape: land, w: a4.w, h: a4.h, cols, rows, ox: (a4.w - cols * w) / 2, oy: (a4.h - rows * h) / 2 };
   }
-  const j = SIZES.indexOf(paper) + (copies === 1 ? 0 : copies === 2 ? 1 : 2);
+  // A: 2 copias en el folio del tamaño siguiente, girado (de pie → tumbado y al revés); 4, dos tamaños más y como la página
+  const j = SIZES.indexOf(basePaper(paper)) + (copies === 1 ? 0 : copies === 2 ? 1 : 2);
   if (j >= SIZES.length) return null; // no existe un folio mayor (A1…) en la lista
-  const name = SIZES[j];
-  const landscape = copies === 2;
-  const { w, h } = PAPERS[name];
-  return { name, landscape, w: landscape ? h : w, h: landscape ? w : h, cols: copies === 1 ? 1 : 2, rows: copies === 4 ? 2 : 1, ox: 0, oy: 0 };
+  const sheetLand = copies === 2 ? !land : land;
+  const name = (sheetLand ? `${SIZES[j]}r` : SIZES[j]) as Paper;
+  const [cols, rows] = copies === 1 ? [1, 1] : copies === 4 ? [2, 2] : land ? [1, 2] : [2, 1];
+  return { name, landscape: sheetLand, w: PAPERS[name].w, h: PAPERS[name].h, cols, rows, ox: 0, oy: 0 };
 }
 
 // Posición de cada copia en el folio, en el orden en que se rellenan (como en el editor principal)
