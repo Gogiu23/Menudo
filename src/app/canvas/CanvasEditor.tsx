@@ -201,14 +201,15 @@ const ORDER = [
 ] as const;
 
 // Menú del clic derecho, en la posición del puntero (sin salirse de la ventana). Se cierra al elegir, al pulsar fuera, con Esc o al desplazarse
-function ContextMenu({ at, items, onClose }: { at: { x: number; y: number }; items: ({ label: string; hint?: string; icon: string; onClick: () => void; disabled?: boolean; danger?: boolean } | "sep")[]; onClose: () => void }) {
+// keepFocus (menú de un campo de texto): no se lleva el foco, para que el texto siga con su selección
+function ContextMenu({ at, items, onClose, keepFocus }: { at: { x: number; y: number }; items: ({ label: string; hint?: string; icon: string; onClick: () => void; disabled?: boolean; danger?: boolean } | "sep")[]; onClose: () => void; keepFocus?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState(at);
   useLayoutEffect(() => {
     const r = ref.current!.getBoundingClientRect();
     setPos({ x: Math.max(8, Math.min(at.x, window.innerWidth - r.width - 8)), y: Math.max(8, Math.min(at.y, window.innerHeight - r.height - 8)) });
-    ref.current!.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
-  }, [at]);
+    if (!keepFocus) ref.current!.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+  }, [at, keepFocus]);
   useEffect(() => {
     const down = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && onClose();
     const key = (e: KeyboardEvent) => {
@@ -235,7 +236,8 @@ function ContextMenu({ at, items, onClose }: { at: { x: number; y: number }; ite
     };
   }, [onClose]);
   return createPortal(
-    <div ref={ref} role="menu" style={{ left: pos.x, top: pos.y }} onContextMenu={(e) => e.preventDefault()}
+    <div ref={ref} role="menu" data-text-menu={keepFocus ? "" : undefined} style={{ left: pos.x, top: pos.y }} onContextMenu={(e) => e.preventDefault()}
+      onMouseDown={(e) => keepFocus && e.preventDefault()}
       className="fixed z-50 w-64 rounded-xl border border-laguna/60 bg-surface p-1 shadow-[0_10px_30px_-10px_rgb(14_26_43/0.35)]">
       {items.map((it, i) =>
         it === "sep" ? <div key={i} role="separator" className="my-1 h-px bg-laguna/60" /> : (
@@ -845,6 +847,7 @@ export default function CanvasEditor() {
   const [styleClip, setStyleClip] = useState<Partial<Extract<El, { type: "text" }>> | null>(null);
   const [fontOpen, setFontOpen] = useState(false);
   const [fontPreview, setFontPreview] = useState<FontKey | null>(null);
+  const [ghost, setGhost] = useState<El | null>(null); // vista previa del texto que añadiría un estilo (Titolo, Sottotitolo, Corpo)
   const [fontPos, setFontPos] = useState<{ left: number; top: number } | null>(null); // dónde se pinta la lista de letras (coordenadas de la ventana)
   // La lista se cierra al pulsar fuera de ella y de su botón
   useEffect(() => {
@@ -874,15 +877,16 @@ export default function CanvasEditor() {
     if (el) noteLast(el, p);
     setEls((a) => a.map((x) => (x.id === id ? merged(x, p) : x)), merge ? `patch:${id}:${Object.keys(p).join()}` : undefined);
   };
+  // Cómo y dónde quedaría un elemento nuevo: con el estilo del último parecido y, si ya hay algo justo ahí, 8 mm más abajo
+  const placed = (e0: El, a: El[]) => {
+    const e = applyLast(getLast(), e0);
+    let y = e.y;
+    while (a.some((x) => x.x === e.x && x.y === y)) y += 8;
+    return { ...e, y } as El;
+  };
   const add = (e0: El) => {
-    const e = applyLast(getLast(), e0); // estilo del último elemento parecido
-    // Si ya hay algo exactamente ahí (varios «Aggiungi» seguidos), baja 8 mm para que no se apilen
-    setEls((a) => {
-      let y = e.y;
-      while (a.some((x) => x.x === e.x && x.y === y)) y += 8;
-      return [...a, { ...e, y } as El];
-    });
-    setSel(e.id);
+    setEls((a) => [...a, placed(e0, a)]); // varios «Aggiungi» seguidos no se apilan
+    setSel(e0.id);
   };
   const cur = els.find((x) => x.id === sel);
 
@@ -1007,6 +1011,45 @@ export default function CanvasEditor() {
   // Menú del clic derecho sobre la hoja; locked: el elemento bloqueado que había bajo el puntero (los bloqueados no se pueden
   // pulsar, así que se buscan por su caja), para desbloquearlo
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; locked?: string } | null>(null);
+  // Sin el menú del navegador en el editor: solo el nuestro. En un campo de texto (o escribiendo en la hoja), uno de
+  // cortar, copiar, pegar y seleccionar todo; en el resto, nada (la hoja tiene el suyo)
+  const [textMenu, setTextMenu] = useState<{ x: number; y: number; el: HTMLElement; range: Range | null; has: boolean } | null>(null);
+  useEffect(() => {
+    const ctx = (e: MouseEvent) => {
+      e.preventDefault();
+      const t = (e.target as HTMLElement).closest?.<HTMLElement>("input, textarea, [contenteditable]");
+      const editable = t && (t.isContentEditable || t.tagName === "TEXTAREA" || (t instanceof HTMLInputElement && /^(text|search|email|url|tel|password|number)$/.test(t.type)));
+      if (!t || !editable || (t as HTMLInputElement).disabled || (t as HTMLInputElement).readOnly) return setTextMenu(null);
+      const s = window.getSelection();
+      const range = t.isContentEditable && s?.rangeCount && t.contains(s.anchorNode) ? s.getRangeAt(0).cloneRange() : null;
+      const has = t.isContentEditable ? !!range && !range.collapsed : (t as HTMLInputElement).selectionStart !== (t as HTMLInputElement).selectionEnd;
+      setTextMenu({ x: e.clientX, y: e.clientY, el: t, range, has });
+    };
+    document.addEventListener("contextmenu", ctx);
+    return () => document.removeEventListener("contextmenu", ctx);
+  }, []);
+  // Las órdenes, sobre el campo con su selección de antes (el clic en el menú no la ha tocado, pero por si acaso)
+  const onText = (m: NonNullable<typeof textMenu>, run: () => void) => {
+    m.el.focus({ preventScroll: true });
+    if (m.range) {
+      const s = window.getSelection()!;
+      s.removeAllRanges();
+      s.addRange(m.range);
+    }
+    run();
+  };
+  const textMenuItems = (m: NonNullable<typeof textMenu>) => [
+    { label: tr("Taglia"), hint: "Ctrl+X", icon: ICONS.cut, disabled: !m.has, onClick: () => onText(m, () => document.execCommand("cut")) },
+    { label: tr("Copia"), hint: "Ctrl+C", icon: ICONS.clip, disabled: !m.has, onClick: () => onText(m, () => document.execCommand("copy")) },
+    { label: tr("Incolla"), hint: "Ctrl+V", icon: ICONS.paste, onClick: () => {
+      navigator.clipboard?.readText().then((txt) => txt && onText(m, () => document.execCommand("insertText", false, txt)), () => m.el.focus());
+    } },
+    "sep" as const,
+    { label: tr("Seleziona tutto"), hint: "Ctrl+A", icon: ICONS.select, onClick: () => onText({ ...m, range: null }, () => {
+      if (m.el.isContentEditable) window.getSelection()!.selectAllChildren(m.el);
+      else (m.el as HTMLInputElement).select();
+    }) },
+  ];
   // Bloquear: no se mueven ni se pulsan (se desbloquean con el clic derecho encima o en «Livelli»)
   const lockSel = () => {
     setEditing(null);
@@ -1724,7 +1767,8 @@ export default function CanvasEditor() {
     if (caret !== null) return null; // con el cursor solo cambia lo que se escriba después
     return els.map((x) => (sels.includes(x.id) && !x.locked && isText(x) ? merged(x, p) : x));
   };
-  const viewEls = (fontOpen && fontPreview && previewOf({ fontFamily: fontPreview })) || els;
+  const fontView = (fontOpen && fontPreview && previewOf({ fontFamily: fontPreview })) || els;
+  const viewEls = ghost ? [...fontView, ghost] : fontView;
   const barBtn = `glow grid size-9 shrink-0 place-items-center rounded-lg text-ink/80 hover:bg-laguna/30 ${focus}`;
   const barOn = "bg-laguna/40 text-ink";
   const stepSize = (k: number) => tx && styleText({ fontSize: Math.max(2, Math.round((tx.fontSize + k) * 10) / 10) });
@@ -1953,12 +1997,19 @@ export default function CanvasEditor() {
     { id: "text", label: tr("Testo"), hint: tr("Titoli e paragrafi da scrivere sulla carta"), icon: ICONS.text, body: (
       <>
         <p className="text-sm text-ink/70">{tr("Scegli uno stile, poi scrivi direttamente sulla carta.")}</p>
-        {textPresets.map((p) => (
-          <button key={p.name} className={`flex w-full flex-col items-start gap-0.5 rounded-lg border border-laguna bg-surface px-3 py-3 text-left glow lift hover:border-mare hover:bg-laguna/15 ${focus}`} onClick={() => { const t = newText({ ...p.o, text: tr("Testo"), width: Math.min(p.o.width ?? 100, w - 40) }); add(t); freshText.current = t.id; setTab("canvas"); setEditing(t.id); }}>
+        {textPresets.map((p) => {
+          const make = () => newText({ ...p.o, text: tr("Testo"), width: Math.min(p.o.width ?? 100, w - 40) });
+          // Al pasar por encima (o con el foco), el texto aparece ya en la hoja, translúcido, donde se añadiría
+          const show = () => setGhost({ ...placed(make(), els), id: "__ghost", locked: true, opacity: 0.55 });
+          return (
+          <button key={p.name} className={`flex w-full flex-col items-start gap-0.5 rounded-lg border border-laguna bg-surface px-3 py-3 text-left glow lift hover:border-mare hover:bg-laguna/15 ${focus}`}
+            onMouseEnter={show} onFocus={show} onMouseLeave={() => setGhost(null)} onBlur={() => setGhost(null)}
+            onClick={() => { setGhost(null); const t = make(); add(t); freshText.current = t.id; setTab("canvas"); setEditing(t.id); }}>
             <span className={p.cls}>{p.name}</span>
             <span className="text-xs text-ink/70">{p.hint}</span>
           </button>
-        ))}
+          );
+        })}
       </>
     ) },
     { id: "shapes", label: tr("Forme"), hint: tr("Rettangoli, cerchi e linee"), icon: ICONS.rect, body: (
@@ -2569,7 +2620,7 @@ export default function CanvasEditor() {
           </Stage>
           {editEl && (
             <RichEditor
-              ref={richRef} preview={viewEls === els ? null : (viewEls.find((x) => x.id === editEl.id) as TextEl | undefined) ?? null} key={editEl.id} el={editEl} zoom={zoom} label={tr("Testo")} onPend={setEdPend}
+              ref={richRef} preview={fontView === els ? null : (fontView.find((x) => x.id === editEl.id) as TextEl | undefined) ?? null} key={editEl.id} el={editEl} zoom={zoom} label={tr("Testo")} onPend={setEdPend}
               version={edVer.id === editEl.id ? edVer.n : 0} sel={edSel} selectAll={() => freshText.current === editEl.id}
               onSel={setEdSel}
               onChange={(p) => patch(editEl.id, p)}
@@ -2607,6 +2658,7 @@ export default function CanvasEditor() {
       </aside>
       </div>
 
+      {textMenu && <ContextMenu keepFocus at={textMenu} onClose={() => setTextMenu(null)} items={textMenuItems(textMenu)} />}
       {ctxMenu && (ctxMenu.locked || !sels.length) && (
         <ContextMenu at={ctxMenu} onClose={() => setCtxMenu(null)} items={[
           ...(ctxMenu.locked ? [{ label: tr("Sblocca"), icon: ICONS.unlock, onClick: () => unlockOne(ctxMenu.locked!) }] : []),

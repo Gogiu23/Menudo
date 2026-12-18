@@ -266,11 +266,11 @@ export function RichEditor({ ref: handle, preview = null, el, zoom, version, sel
     document.addEventListener("selectionchange", onChangeSel);
     return () => document.removeEventListener("selectionchange", onChangeSel);
   }, [onSel]);
-  // Se termina al pulsar fuera de la caja (la barra de texto y la lista de letras no cuentan: se sigue escribiendo)
+  // Se termina al pulsar fuera de la caja (la barra de texto, la lista de letras y el menú del clic derecho no cuentan: se sigue escribiendo)
   useEffect(() => {
     const down = (e: PointerEvent) => {
       const t = e.target as Element;
-      if (ref.current?.contains(t) || t.closest?.("[data-text-bar], [data-font-pop]")) return;
+      if (ref.current?.contains(t) || t.closest?.("[data-text-bar], [data-font-pop], [data-text-menu]")) return;
       onDone();
     };
     document.addEventListener("pointerdown", down, true);
@@ -286,7 +286,7 @@ export function RichEditor({ ref: handle, preview = null, el, zoom, version, sel
       }}
       onBlur={(e) => {
         const to = e.relatedTarget as Element | null;
-        if (to && !to.closest("[data-text-bar], [data-font-pop]")) onDone(); // con el tabulador, a otro sitio
+        if (to && !to.closest("[data-text-bar], [data-font-pop], [data-text-menu]")) onDone(); // con el tabulador, a otro sitio
       }}
       onKeyDown={(e) => {
         if (onKey?.(e, current(ref.current!) ?? { a: 0, b: 0 })) return e.preventDefault();

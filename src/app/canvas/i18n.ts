@@ -41,6 +41,8 @@ const ES: Record<string, string> = {
   "Cancella tutto": "Borrar todo",
   "Copia": "Copiar",
   "Incolla": "Pegar",
+  "Taglia": "Cortar",
+  "Seleziona tutto": "Seleccionar todo",
   "Complementi": "Complementos",
   "Complemento": "Complemento",
   "Forme unite da riusare nei prossimi progetti": "Formas unidas para reutilizar en próximos proyectos",

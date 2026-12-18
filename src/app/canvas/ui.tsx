@@ -60,6 +60,7 @@ export const ICONS = {
   copy: "M9 9h11v11H9zM5 15V4h11",
   clip: "M9 4h6v3H9zM7 6H5v15h14V6h-2",
   paste: "M9 4h6v3H9zM7 6H5v15h14V6h-2M12 11v6M9 14l3 3 3-3",
+  cut: "M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12",
   puzzle: "M5 9h3a2 2 0 1 1 4 0h3v3a2 2 0 1 1 0 4v3H5z",
   layers: "M12 3l9 5-9 5-9-5zM3 13l9 5 9-5M3 17.500l9 5 9-5",
   save: "M5 4h12l3 3v13H5zM8 4v5h8V4M8 20v-6h8v6",
