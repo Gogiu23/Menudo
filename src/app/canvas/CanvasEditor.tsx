@@ -1000,7 +1000,21 @@ export default function CanvasEditor() {
   const selIdx = els.flatMap((x, i) => (sels.includes(x.id) ? [i] : []));
   const atFront = selIdx.length > 0 && selIdx.every((i, k) => i === els.length - selIdx.length + k);
   const atBack = selIdx.length > 0 && selIdx.every((i, k) => i === k);
-  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null); // menú del clic derecho sobre la hoja
+  // Menú del clic derecho sobre la hoja; locked: el elemento bloqueado que había bajo el puntero (los bloqueados no se pueden
+  // pulsar, así que se buscan por su caja), para desbloquearlo
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; locked?: string } | null>(null);
+  // Bloquear: no se mueven ni se pulsan (se desbloquean con el clic derecho encima o en «Livelli»)
+  const lockSel = () => {
+    setEditing(null);
+    setEls((a) => a.map((x) => (sels.includes(x.id) ? { ...x, locked: true } : x)));
+    setSels([]);
+  };
+  const unlock = (ids: string[]) => setEls((a) => a.map((x) => (ids.includes(x.id) ? { ...x, locked: false } : x)));
+  const lockedIds = els.filter((x) => x.locked).map((x) => x.id);
+  const unlockOne = (id: string) => {
+    unlock([id]);
+    setSels([id]); // queda elegido, listo para moverlo
+  };
   const removeSel = () => {
     setEditing(null);
     setEls((a) => a.filter((x) => !sels.includes(x.id)));
@@ -1831,6 +1845,7 @@ export default function CanvasEditor() {
           <Tip label={tr("Salva come complemento")} hint={tr("Lo ritrovi in ogni progetto")}><button className={iconBtn} aria-label={tr("Salva come complemento")} onClick={() => { setPanel("parts"); setTab("tools"); }}><Icon d={ICONS.puzzle} className="size-[18px]" /></button></Tip>
           {sels.length > 1 && <Tip label={tr("Raggruppa")} hint={tr("Ctrl+G: si spostano insieme")}><button className={iconBtn} aria-label={tr("Raggruppa")} onClick={group}><Icon d={ICONS.group} className="size-[18px]" /></button></Tip>}
           {selEls.some((x) => x.group) && <Tip label={tr(sels.length === 1 ? "Togli dal gruppo" : "Separa")} hint={sels.length === 1 ? tr("Gli altri restano uniti") : tr("Ctrl+Maiusc+G")}><button className={iconBtn} aria-label={tr(sels.length === 1 ? "Togli dal gruppo" : "Separa")} onClick={ungroup}><Icon d={ICONS.ungroup} className="size-[18px]" /></button></Tip>}
+          <Tip label={tr("Blocca")} hint={tr("Non si sposta né si seleziona")}><button className={iconBtn} aria-label={tr("Blocca")} onClick={lockSel}><Icon d={ICONS.lock} className="size-[18px]" /></button></Tip>
           <Tip label={tr("Elimina")} hint={tr("Canc")}><button className={iconBtn} aria-label={tr("Elimina")} onClick={removeSel}><Icon d={ICONS.trash} className="size-[18px]" /></button></Tip>
         </div>
       </Block>
@@ -2497,8 +2512,18 @@ export default function CanvasEditor() {
             onContextMenu={(e) => {
               // Clic derecho: menú propio con lo seleccionado (el elemento pulsado ya se eligió al pulsar)
               e.evt.preventDefault();
-              if (tool || emptyHit(e) || !sels.length) return setCtxMenu(null);
-              setCtxMenu({ x: e.evt.clientX, y: e.evt.clientY });
+              if (tool) return setCtxMenu(null);
+              const at = { x: e.evt.clientX, y: e.evt.clientY };
+              if (!emptyHit(e)) return setCtxMenu(sels.length ? at : null);
+              // En un hueco: ¿hay debajo un elemento bloqueado? (el de más arriba)
+              const p = toMm(e.target.getStage()!);
+              const layer = layerRef.current!;
+              const under = [...els].reverse().find((x) => {
+                if (!x.locked || !x.visible) return false;
+                const b = layer.findOne("#" + x.id)?.getClientRect({ relativeTo: layer });
+                return !!b && p.x >= b.x && p.x <= b.x + b.width && p.y >= b.y && p.y <= b.y + b.height;
+              });
+              setCtxMenu(under || lockedIds.length || hasClip ? { ...at, locked: under?.id } : null);
             }}
             onTouchStart={(e) => {
               if (tool) {
@@ -2605,13 +2630,22 @@ export default function CanvasEditor() {
       </aside>
       </div>
 
-      {ctxMenu && sels.length > 0 && (
+      {ctxMenu && (ctxMenu.locked || !sels.length) && (
+        <ContextMenu at={ctxMenu} onClose={() => setCtxMenu(null)} items={[
+          ...(ctxMenu.locked ? [{ label: tr("Sblocca"), icon: ICONS.unlock, onClick: () => unlockOne(ctxMenu.locked!) }] : []),
+          ...(lockedIds.length > (ctxMenu.locked ? 1 : 0) ? [{ label: `${tr("Sblocca tutto")} (${lockedIds.length})`, icon: ICONS.unlock, onClick: () => unlock(lockedIds) }] : []),
+          ...(hasClip && (ctxMenu.locked || lockedIds.length) ? ["sep" as const] : []),
+          ...(hasClip ? [{ label: tr("Incolla"), hint: "Ctrl+V", icon: ICONS.paste, onClick: pasteClip }] : []),
+        ]} />
+      )}
+      {ctxMenu && !ctxMenu.locked && sels.length > 0 && (
         <ContextMenu at={ctxMenu} onClose={() => setCtxMenu(null)} items={[
           ...ORDER.map(([how, t, hint, icon]) => ({ label: tr(t), hint: tr(hint), icon: ICONS[icon], onClick: () => reorder(how), disabled: how === "front" || how === "forward" ? atFront : atBack })),
           "sep" as const,
           { label: tr("Duplica"), hint: "Ctrl+D", icon: ICONS.copy, onClick: duplicateSel },
           { label: tr("Copia"), hint: "Ctrl+C", icon: ICONS.clip, onClick: copySel },
           { label: tr("Incolla"), hint: "Ctrl+V", icon: ICONS.paste, onClick: pasteClip, disabled: !hasClip },
+          { label: tr("Blocca"), hint: tr("Non si sposta né si seleziona"), icon: ICONS.lock, onClick: lockSel },
           "sep" as const,
           { label: tr("Elimina"), hint: tr("Canc"), icon: ICONS.trash, onClick: removeSel, danger: true },
         ]} />
