@@ -119,8 +119,9 @@ export type RichHandle = {
   pend: (p: MarkStyle | ((cur: RunStyle) => MarkStyle)) => void;
 };
 
-export function RichEditor({ ref: handle, el, zoom, version, sel, selectAll, label, onChange, onSel, onPend, onDone, onKey }: {
+export function RichEditor({ ref: handle, preview = null, el, zoom, version, sel, selectAll, label, onChange, onSel, onPend, onDone, onKey }: {
   ref?: Ref<RichHandle>;
+  preview?: TextEl | null; // cómo quedaría con el formato que se está mirando (sin aplicarlo todavía)
   el: TextEl; zoom: number; version: number; sel: Sel | null; selectAll: () => boolean; label: string;
   onPend?: (s: RunStyle | null) => void; // estilo pendiente en el cursor (null: ninguno)
   onChange: (p: { text: string; marks: TextEl["marks"] }) => void;
@@ -220,19 +221,26 @@ export function RichEditor({ ref: handle, el, zoom, version, sel, selectAll, lab
     },
   }));
   // Pinta el contenido y vuelve a poner la selección (al abrir: todo seleccionado si es nuevo, si no el cursor al final)
+  // Se compara por contenido: el lienzo da un objeto nuevo en cada render
+  const pkey = preview ? JSON.stringify(preview) : "";
+  const shownPreview = useRef(pkey);
   useLayoutEffect(() => {
     const root = ref.current!;
-    const runs = runsOf(el);
-    const base = baseOf(el);
+    const byPreview = shownPreview.current !== pkey; // entra o sale una vista previa: la selección no cambia
+    shownPreview.current = pkey;
+    const keep = byPreview ? (current(root) ?? lastSel.current) : null;
+    const src = preview ?? el;
+    const runs = runsOf(src);
+    const base = baseOf(src);
     onPend?.(null);
     root.innerHTML = runs.map((r) => {
       const { own, css: st } = spanStyle(r, base, zoom);
       return `<span data-m='${esc(JSON.stringify(own)).replace(/'/g, "&#39;")}' style="${st}">${esc(r.t)}</span>`;
-    }).join("") + (el.text.endsWith("\n") || !el.text ? "<br>" : "");
+    }).join("") + (src.text.endsWith("\n") || !src.text ? "<br>" : "");
     root.focus({ preventScroll: true });
     const s = window.getSelection();
     if (!s) return;
-    const want = version === 0 ? (selectAll() ? { a: 0, b: el.text.length } : { a: el.text.length, b: el.text.length }) : (sel ?? { a: el.text.length, b: el.text.length });
+    const want = keep ? keep : version === 0 ? (selectAll() ? { a: 0, b: el.text.length } : { a: el.text.length, b: el.text.length }) : (sel ?? { a: el.text.length, b: el.text.length });
     const r = document.createRange();
     r.setStart(...locate(root, want.a));
     r.setEnd(...locate(root, want.b));
@@ -241,7 +249,7 @@ export function RichEditor({ ref: handle, el, zoom, version, sel, selectAll, lab
     onSel(want);
     // Solo al abrir y al cambiar `version` (formato aplicado desde la barra): mientras se escribe, el DOM manda
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [version]);
+  }, [version, pkey]);
   // La selección dentro de la caja, para que la barra de texto sepa a qué parte dar formato
   useEffect(() => {
     const onChangeSel = () => {
@@ -268,6 +276,7 @@ export function RichEditor({ ref: handle, el, zoom, version, sel, selectAll, lab
     document.addEventListener("pointerdown", down, true);
     return () => document.removeEventListener("pointerdown", down, true);
   }, [onDone]);
+  const view = preview ?? el;
   return (
     <div
       ref={ref} role="textbox" aria-multiline aria-label={label} contentEditable="plaintext-only" suppressContentEditableWarning spellCheck={false}
@@ -291,9 +300,9 @@ export function RichEditor({ ref: handle, el, zoom, version, sel, selectAll, lab
         document.execCommand("insertText", false, e.clipboardData.getData("text/plain"));
       }}
       style={{
-        left: el.x * zoom, top: el.y * zoom, width: el.width * zoom, minHeight: el.fontSize * zoom * (el.lineHeight ?? 1.2), fontSize: el.fontSize * zoom, lineHeight: el.lineHeight ?? 1.2,
-        fontFamily: css(el.fontFamily), fontWeight: el.bold ? 700 : 400, fontStyle: el.italic ? "italic" : "normal", textDecoration: el.underline ? "underline" : "none",
-        textAlign: el.align, color: el.fill, opacity: el.opacity, transform: `rotate(${el.rotation}deg)`, transformOrigin: "0 0", whiteSpace: "pre-wrap", overflowWrap: "break-word",
+        left: view.x * zoom, top: view.y * zoom, width: view.width * zoom, minHeight: view.fontSize * zoom * (view.lineHeight ?? 1.2), fontSize: view.fontSize * zoom, lineHeight: view.lineHeight ?? 1.2,
+        fontFamily: css(view.fontFamily), fontWeight: view.bold ? 700 : 400, fontStyle: view.italic ? "italic" : "normal", textDecoration: view.underline ? "underline" : "none",
+        textAlign: view.align, color: view.fill, opacity: view.opacity, transform: `rotate(${view.rotation}deg)`, transformOrigin: "0 0", whiteSpace: "pre-wrap", overflowWrap: "break-word",
       }}
       className="absolute z-10 m-0 block cursor-text border-0 bg-transparent p-0 outline-2 outline-offset-2 outline-mare"
     />

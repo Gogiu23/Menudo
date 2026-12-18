@@ -386,13 +386,16 @@ function linkLabel(l: MenuLink, tr: Tr): string {
 }
 
 // Lista de letras (cada nombre con su letra), para un elemento y para varios
-function FontList({ value, onPick, tr }: { value: string; onPick: (k: FontKey) => void; tr: Tr }) {
+// onPreview: la letra bajo el ratón (o con el foco), para verla en el texto antes de elegirla; null al salir
+function FontList({ value, onPick, onPreview, tr }: { value: string; onPick: (k: FontKey) => void; onPreview?: (k: FontKey | null) => void; tr: Tr }) {
   return (
-    <div role="radiogroup" aria-label={tr("Carattere")} className="max-h-52 space-y-0.5 overflow-y-auto rounded-lg border border-laguna p-1">
+    <div role="radiogroup" aria-label={tr("Carattere")} className="max-h-52 space-y-0.5 overflow-y-auto rounded-lg border border-laguna p-1"
+      onMouseLeave={() => onPreview?.(null)} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && onPreview?.(null)}>
       {FONTS.map((f) => (
         <button key={f.key} type="button" role="radio" aria-checked={value === f.key}
           className={`glow glow-soft flex w-full items-center rounded-md px-3 py-1.5 text-left text-lg hover:bg-laguna/30 ${focus} ${value === f.key ? "bg-laguna/40 font-semibold" : ""}`}
-          style={{ fontFamily: `var(${f.cssVar}), ${f.fallback}` }} onClick={() => onPick(f.key)}>
+          style={{ fontFamily: `var(${f.cssVar}), ${f.fallback}` }} onClick={() => onPick(f.key)}
+          onMouseEnter={() => onPreview?.(f.key)} onFocus={() => onPreview?.(f.key)}>
           {f.label}
         </button>
       ))}
@@ -841,6 +844,7 @@ export default function CanvasEditor() {
   // Estilo completo de un texto copiado (para «Copiar estilo» / «Aplicar estilo»)
   const [styleClip, setStyleClip] = useState<Partial<Extract<El, { type: "text" }>> | null>(null);
   const [fontOpen, setFontOpen] = useState(false);
+  const [fontPreview, setFontPreview] = useState<FontKey | null>(null);
   const [fontPos, setFontPos] = useState<{ left: number; top: number } | null>(null); // dónde se pinta la lista de letras (coordenadas de la ventana)
   // La lista se cierra al pulsar fuera de ella y de su botón
   useEffect(() => {
@@ -1714,6 +1718,13 @@ export default function CanvasEditor() {
     } else putSel(isText, p);
     if (edEl) setEdVer((v) => ({ id: edEl.id, n: (v.id === edEl.id ? v.n : 0) + 1 })); // la caja se repinta con el nuevo formato
   };
+  // Vista previa de una letra de la lista (sin tocar el historial): lo que haría styleText, solo para dibujarlo
+  const previewOf = (p: Partial<TextEl>): El[] | null => {
+    if (edEl && part) return els.map((x) => (x.id === edEl.id ? { ...edEl, marks: applyMark(edEl, part.a, part.b, p) } : x));
+    if (caret !== null) return null; // con el cursor solo cambia lo que se escriba después
+    return els.map((x) => (sels.includes(x.id) && !x.locked && isText(x) ? merged(x, p) : x));
+  };
+  const viewEls = (fontOpen && fontPreview && previewOf({ fontFamily: fontPreview })) || els;
   const barBtn = `glow grid size-9 shrink-0 place-items-center rounded-lg text-ink/80 hover:bg-laguna/30 ${focus}`;
   const barOn = "bg-laguna/40 text-ink";
   const stepSize = (k: number) => tx && styleText({ fontSize: Math.max(2, Math.round((tx.fontSize + k) * 10) / 10) });
@@ -1729,7 +1740,7 @@ export default function CanvasEditor() {
         <svg aria-hidden viewBox="0 0 14 13" className="pointer-events-none absolute bottom-0 -left-3 h-[13px] w-[14px] overflow-visible"><path d="M13 0 A12 12 0 0 1 1 12" fill="none" stroke="#13398f" strokeWidth="2" /></svg>
         <svg aria-hidden viewBox="0 0 14 13" className="pointer-events-none absolute -right-3 bottom-0 h-[13px] w-[14px] overflow-visible"><path d="M1 0 A12 12 0 0 0 13 12" fill="none" stroke="#56c2ff" strokeWidth="2" /></svg>
         <button type="button" data-font-btn aria-haspopup="true" aria-expanded={fontOpen} title={tr("Carattere")} className={`glow flex h-9 w-36 shrink-0 items-center justify-between gap-1 rounded-lg border border-laguna px-2.5 text-[15px] hover:bg-laguna/30 ${focus}`}
-          style={{ fontFamily: (() => { const f = FONTS.find((x) => x.key === tx.fontFamily); return f ? `var(${f.cssVar}), ${f.fallback}` : undefined; })() }} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setFontPos({ left: r.left, top: r.bottom + 8 }); setFontOpen((o) => !o); }}>
+          style={{ fontFamily: (() => { const f = FONTS.find((x) => x.key === tx.fontFamily); return f ? `var(${f.cssVar}), ${f.fallback}` : undefined; })() }} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setFontPos({ left: r.left, top: r.bottom + 8 }); setFontPreview(null); setFontOpen((o) => !o); }}>
           <span className="truncate">{FONTS.find((x) => x.key === tx.fontFamily)?.label ?? tx.fontFamily}</span>
           <span aria-hidden className="text-xs text-ink/60">▾</span>
         </button>
@@ -1771,7 +1782,7 @@ export default function CanvasEditor() {
       {fontOpen && fontPos && createPortal(
         <div data-font-pop style={{ left: fontPos.left, top: fontPos.top }} className="fixed z-50 w-60 rounded-xl border border-laguna/60 bg-surface p-1 shadow-[0_10px_30px_-10px_rgb(14_26_43/0.35)]"
           onMouseDown={(e) => { if ((e.target as Element).closest("button")) e.preventDefault(); }}>
-          <FontList value={tx.fontFamily} tr={tr} onPick={(k) => { styleText({ fontFamily: k }); setFontOpen(false); }} />
+          <FontList value={tx.fontFamily} tr={tr} onPreview={setFontPreview} onPick={(k) => { setFontPreview(null); styleText({ fontFamily: k }); setFontOpen(false); }} />
         </div>,
         document.body,
       )}
@@ -2501,7 +2512,7 @@ export default function CanvasEditor() {
           >
             <Layer ref={layerRef}>
               <Rect name="paper" width={w} height={h} {...fillGrad(bg, bgGrad, w, h)} />
-              {(draftEl ? [...els, draftEl] : els).map((el) => {
+              {(draftEl ? [...viewEls, draftEl] : viewEls).map((el) => {
                 const props = {
                   id: el.id,
                   x: el.x,
@@ -2558,7 +2569,7 @@ export default function CanvasEditor() {
           </Stage>
           {editEl && (
             <RichEditor
-              ref={richRef} key={editEl.id} el={editEl} zoom={zoom} label={tr("Testo")} onPend={setEdPend}
+              ref={richRef} preview={viewEls === els ? null : (viewEls.find((x) => x.id === editEl.id) as TextEl | undefined) ?? null} key={editEl.id} el={editEl} zoom={zoom} label={tr("Testo")} onPend={setEdPend}
               version={edVer.id === editEl.id ? edVer.n : 0} sel={edSel} selectAll={() => freshText.current === editEl.id}
               onSel={setEdSel}
               onChange={(p) => patch(editEl.id, p)}
