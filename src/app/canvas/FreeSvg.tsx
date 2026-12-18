@@ -108,7 +108,7 @@ function ElSvg({ el, uid, table }: { el: El; uid: string; table?: string }) {
         <>
           {el.grad && <defs><LinearGrad id={gid} color={el.fill} g={el.grad} w={el.width} h={el.height} /></defs>}
           {el.hollow ? (
-            <rect width={el.width} height={el.height} rx={el.radius} fill="none" stroke={paint} strokeWidth={el.borderW ?? 1} />
+            <rect width={el.width} height={el.height} rx={el.radius} fill={el.inner ?? "none"} stroke={paint} strokeWidth={el.borderW ?? 1} />
           ) : (
             <rect width={el.width} height={el.height} rx={el.radius} fill={paint} stroke={el.stroke} strokeWidth={el.stroke ? el.strokeW : undefined} />
           )}
@@ -131,7 +131,7 @@ function ElSvg({ el, uid, table }: { el: El; uid: string; table?: string }) {
       return (
         <g transform={`scale(${el.width / d.vb} ${el.height / d.vb})`}>
           {el.grad && <defs><LinearGrad id={gid} color={el.fill} g={el.grad} w={d.vb} h={d.vb} /></defs>}
-          <path d={d.d} fillRule="evenodd" fill={d.stroke || el.hollow ? "none" : paint} stroke={sw ? paint : undefined} strokeWidth={sw || undefined} strokeLinecap="round" strokeLinejoin="round" />
+          <path d={d.d} fillRule="evenodd" fill={d.stroke ? "none" : el.hollow ? (el.inner ?? "none") : paint} stroke={sw ? paint : undefined} strokeWidth={sw || undefined} strokeLinecap="round" strokeLinejoin="round" />
         </g>
       );
     }

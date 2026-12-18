@@ -108,8 +108,9 @@ export function fontFamily(key: FontKey) {
 
 // Degradado lineal del color del elemento (`fill`) hasta `to`; angle en grados: 0 = de izquierda a derecha, 90 = de arriba abajo
 export type Grad = { to: string; angle: number; from?: number }; // from: dónde empieza el degradado (0-0,95 del recorrido); antes, color liso
-// hollow: formas huecas (solo borde, del color del elemento y de grosor borderW en mm)
-export type Base = { hollow?: boolean; borderW?: number; grad?: Grad; id: string; x: number; y: number; width: number; height: number; rotation: number; opacity: number; visible: boolean; locked: boolean; group?: string };
+// hollow: formas huecas (solo borde, del color del elemento y de grosor borderW en mm); inner: color de dentro (sin él, vacío:
+// se ve y se puede pulsar lo que hay debajo)
+export type Base = { hollow?: boolean; borderW?: number; inner?: string; grad?: Grad; id: string; x: number; y: number; width: number; height: number; rotation: number; opacity: number; visible: boolean; locked: boolean; group?: string };
 // Enlace con un dato de la carta del editor normal (ver menuLink.ts). s/i: sección y plato; v: último valor sincronizado
 export type Link = { f: "name" | "subtitle" | "address" | "phone" | "email" | "web" | "totalLabel" | "totalPrice" | "totalNote" | "sec" | "item" | "desc" | "price"; s?: number; i?: number; v: string };
 // Estilo propio de un fragmento del texto (richText.ts): solo lo que cambia respecto a la caja; a, b: caracteres [a, b)

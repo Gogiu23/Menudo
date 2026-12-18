@@ -143,7 +143,12 @@ function ShapeNode({ el, ...rest }: { el: Extract<El, { type: "shape" }> } & Kon
           c.lineJoin = "round";
           c.stroke(path);
         } else if (el.hollow) {
-          // Solo borde: el grosor se da en mm, y el trazado está escalado a la caja: se convierte a unidades del trazado
+          // Solo borde: el grosor se da en mm, y el trazado está escalado a la caja: se convierte a unidades del trazado.
+          // Con color de dentro, primero se rellena con él
+          if (el.inner) {
+            c.fillStyle = el.inner;
+            c.fill(path, "evenodd");
+          }
           c.strokeStyle = paint;
           c.lineWidth = Math.max(0.2, (el.borderW ?? 1) / ((shape.width() + shape.height()) / 2 / d.vb));
           c.lineJoin = "round";
@@ -155,12 +160,97 @@ function ShapeNode({ el, ...rest }: { el: Extract<El, { type: "shape" }> } & Kon
         c.restore();
       }}
       hitFunc={(ctx, shape) => {
+        // Hueca y vacía: solo se pulsa el borde (con margen), para poder elegir lo que hay dentro
+        if (el.hollow && !el.inner && !d.stroke) {
+          const c = (ctx as unknown as { _context: CanvasRenderingContext2D })._context;
+          const unit = d.vb / ((shape.width() + shape.height()) / 2); // unidades del trazado por mm
+          c.save();
+          c.scale(shape.width() / d.vb, shape.height() / d.vb);
+          c.strokeStyle = (shape as unknown as { colorKey: string }).colorKey;
+          c.lineWidth = Math.max(el.borderW ?? 1, 3) * unit;
+          c.lineJoin = "round";
+          c.stroke(new Path2D(d.d));
+          c.restore();
+          return;
+        }
         ctx.beginPath();
         ctx.rect(0, 0, shape.width(), shape.height());
         ctx.closePath();
         ctx.fillStrokeShape(shape);
       }}
     />
+  );
+}
+
+// Dentro de una forma de solo borde: vacía (se ve y se pulsa lo de debajo) o de un color, distinto del del borde
+function InnerFill({ value, onChange, tr }: { value?: string; onChange: (c: string | undefined) => void; tr: Tr }) {
+  return (
+    <div className="mt-3 space-y-3">
+      <Seg label={tr("Dentro del bordo")} value={value ? "color" : "empty"} onChange={(v) => onChange(v === "empty" ? undefined : (value ?? PALETTE[3].hex))}
+        options={[["empty", tr("Vuoto")], ["color", tr("Colore")]] as const} />
+      {value && <ColorRow value={value} onChange={onChange} tr={tr} label={tr("Colore interno")} />}
+    </div>
+  );
+}
+
+// Botones del orden: lo que hace, nombre, atajo e icono
+const ORDER = [
+  ["front", "Porta in primo piano", "Ctrl+Maiusc+]", "toFront"],
+  ["forward", "Porta avanti", "Ctrl+]", "forward"],
+  ["backward", "Porta indietro", "Ctrl+[", "backward"],
+  ["back", "Porta in fondo", "Ctrl+Maiusc+[", "toBack"],
+] as const;
+
+// Menú del clic derecho, en la posición del puntero (sin salirse de la ventana). Se cierra al elegir, al pulsar fuera, con Esc o al desplazarse
+function ContextMenu({ at, items, onClose }: { at: { x: number; y: number }; items: ({ label: string; hint?: string; icon: string; onClick: () => void; disabled?: boolean; danger?: boolean } | "sep")[]; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState(at);
+  useLayoutEffect(() => {
+    const r = ref.current!.getBoundingClientRect();
+    setPos({ x: Math.max(8, Math.min(at.x, window.innerWidth - r.width - 8)), y: Math.max(8, Math.min(at.y, window.innerHeight - r.height - 8)) });
+    ref.current!.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+  }, [at]);
+  useEffect(() => {
+    const down = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && onClose();
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose();
+      }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const bs = [...ref.current!.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+        const i = bs.indexOf(document.activeElement as HTMLButtonElement);
+        bs[(i + (e.key === "ArrowDown" ? 1 : -1) + bs.length) % bs.length]?.focus();
+      }
+    };
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("keydown", key, true);
+    window.addEventListener("scroll", onClose, true);
+    window.addEventListener("resize", onClose);
+    return () => {
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("keydown", key, true);
+      window.removeEventListener("scroll", onClose, true);
+      window.removeEventListener("resize", onClose);
+    };
+  }, [onClose]);
+  return createPortal(
+    <div ref={ref} role="menu" style={{ left: pos.x, top: pos.y }} onContextMenu={(e) => e.preventDefault()}
+      className="fixed z-50 w-64 rounded-xl border border-laguna/60 bg-surface p-1 shadow-[0_10px_30px_-10px_rgb(14_26_43/0.35)]">
+      {items.map((it, i) =>
+        it === "sep" ? <div key={i} role="separator" className="my-1 h-px bg-laguna/60" /> : (
+          <button key={i} type="button" role="menuitem" disabled={it.disabled}
+            className={`glow glow-soft flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm hover:bg-laguna/30 disabled:pointer-events-none disabled:opacity-40 ${focus} ${it.danger ? "text-red-700 dark:text-red-400" : ""}`}
+            onClick={() => { it.onClick(); onClose(); }}>
+            <Icon d={it.icon} className="size-4 shrink-0" />
+            <span className="flex-1">{it.label}</span>
+            {it.hint && <span className="text-xs text-ink/50">{it.hint}</span>}
+          </button>
+        ),
+      )}
+    </div>,
+    document.body,
   );
 }
 
@@ -197,6 +287,7 @@ const cleanPages = (pages: El[][]): El[][] =>
     p
       .filter((e) => e && typeof e === "object" && (e.type !== "shape" || e.kind in SHAPES))
       .map((e) => (e.grad ? { ...e, grad: okGrad(e.grad) } : e))
+      .map((e) => (e.inner !== undefined && !/^#[0-9a-f]{6}$/i.test(e.inner) ? { ...e, inner: undefined } : e))
       .map((e) => (e.type === "text" && e.link ? { ...e, link: okLink(e.link) } : e))
       .map((e) => (e.type === "text" && e.marks ? { ...e, marks: okMarks(e.marks) } : e)),
   );
@@ -887,6 +978,29 @@ export default function CanvasEditor() {
     if (ev.shiftKey || ev.ctrlKey || ev.metaKey || multi) setSels((cur) => (cur.includes(hit.id) ? cur.filter((i) => i !== hit.id) : [...cur, hit.id]));
     else if (sels.length > 1 || !sels.includes(hit.id)) setSels([hit.id]);
   };
+  // Orden de los elementos (el último de la lista se ve delante): lo seleccionado pasa delante o detrás de todo, o un puesto
+  const reorder = (how: "front" | "forward" | "backward" | "back") =>
+    setEls((a) => {
+      const on = (x: El) => sels.includes(x.id);
+      let next = a;
+      if (how === "front") next = [...a.filter((x) => !on(x)), ...a.filter(on)];
+      else if (how === "back") next = [...a.filter(on), ...a.filter((x) => !on(x))];
+      else {
+        next = [...a];
+        // Cada seleccionado salta por encima (o por debajo) del vecino no seleccionado
+        const idx = how === "forward" ? [...next.keys()].reverse().slice(1) : [...next.keys()].slice(1);
+        for (const i of idx) {
+          const j = how === "forward" ? i + 1 : i - 1;
+          if (on(next[i]) && !on(next[j])) [next[i], next[j]] = [next[j], next[i]];
+        }
+      }
+      return next.every((x, i) => x === a[i]) ? a : next;
+    });
+  // ¿Ya está todo lo seleccionado delante (o detrás) del resto?
+  const selIdx = els.flatMap((x, i) => (sels.includes(x.id) ? [i] : []));
+  const atFront = selIdx.length > 0 && selIdx.every((i, k) => i === els.length - selIdx.length + k);
+  const atBack = selIdx.length > 0 && selIdx.every((i, k) => i === k);
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null); // menú del clic derecho sobre la hoja
   const removeSel = () => {
     setEditing(null);
     setEls((a) => a.filter((x) => !sels.includes(x.id)));
@@ -1408,6 +1522,11 @@ export default function CanvasEditor() {
         if (k === "c" && sels.length) { e.preventDefault(); copySel(); }
         if (k === "x" && sels.length) { e.preventDefault(); cutSel(); }
         if (k === "v") { e.preventDefault(); pasteClip(); }
+        // Ctrl+] / Ctrl+[: un puesto delante o detrás; con Maiusc, delante o detrás de todo
+        if ((e.code === "BracketRight" || e.code === "BracketLeft") && sels.length) {
+          e.preventDefault();
+          reorder(e.code === "BracketRight" ? (e.shiftKey ? "front" : "forward") : e.shiftKey ? "back" : "backward");
+        }
         return;
       }
       if (typing) return;
@@ -1715,6 +1834,15 @@ export default function CanvasEditor() {
           <Tip label={tr("Elimina")} hint={tr("Canc")}><button className={iconBtn} aria-label={tr("Elimina")} onClick={removeSel}><Icon d={ICONS.trash} className="size-[18px]" /></button></Tip>
         </div>
       </Block>
+      <Block title={tr("Ordine")}>
+        <div className="flex flex-wrap gap-1.5">
+          {ORDER.map(([how, t, hint, icon]) => (
+            <Tip key={how} label={tr(t)} hint={tr(hint)}>
+              <button className={`${iconBtn} disabled:opacity-35`} aria-label={tr(t)} disabled={how === "front" || how === "forward" ? atFront : atBack} onClick={() => reorder(how)}><Icon d={ICONS[icon]} className="size-[18px]" /></button>
+            </Tip>
+          ))}
+        </div>
+      </Block>
       <Block title={tr("Allineamento")}>
         <div className="grid grid-cols-3 gap-1.5">
           {([["l", tr("Sinistra"), "a sinistra"], ["c", tr("Centro"), "al centro"], ["r", tr("Destra"), "a destra"], ["t", tr("Alto"), "in alto"], ["m", tr("Mezzo"), "al centro in verticale"], ["b", tr("Basso"), "in basso"]] as const).map(([m, t, d]) => (
@@ -1736,6 +1864,7 @@ export default function CanvasEditor() {
             <Block title={tr("Riempimento")}>
               <Seg label={tr("Riempimento")} value={mShapes[0].hollow ? "line" : "fill"} onChange={(v) => putSel(isShapeLike, { hollow: v === "line" })} options={[["fill", tr("Pieno")], ["line", tr("Solo bordo")]] as const} />
               {mShapes[0].hollow && <Num label={tr("Spessore bordo (mm)")} value={mShapes[0].borderW ?? 1} min={0.1} step={0.1} onChange={(v) => putSel(isShapeLike, { borderW: v })} />}
+              {mShapes[0].hollow && <InnerFill value={mShapes[0].inner} onChange={(c) => putSel(isShapeLike, { inner: c })} tr={tr} />}
             </Block>
           )}
           {mFill.length > 0 && (
@@ -1773,6 +1902,7 @@ export default function CanvasEditor() {
         <Block title={tr("Riempimento")}>
           <Seg label={tr("Riempimento")} value={cur.hollow ? "line" : "fill"} onChange={(v) => patch(cur.id, { hollow: v === "line" })} options={[["fill", tr("Pieno")], ["line", tr("Solo bordo")]] as const} />
           {cur.hollow && <Num label={tr("Spessore bordo (mm)")} value={cur.borderW ?? 1} min={0.1} step={0.1} onChange={(v) => patch(cur.id, { borderW: v })} />}
+          {cur.hollow && <InnerFill value={cur.inner} onChange={(c) => patch(cur.id, { inner: c })} tr={tr} />}
         </Block>
       )}
       {cur && cur.type !== "image" && (
@@ -2364,6 +2494,12 @@ export default function CanvasEditor() {
             }}
             onMouseUp={endMarquee}
             onMouseLeave={endMarquee}
+            onContextMenu={(e) => {
+              // Clic derecho: menú propio con lo seleccionado (el elemento pulsado ya se eligió al pulsar)
+              e.evt.preventDefault();
+              if (tool || emptyHit(e) || !sels.length) return setCtxMenu(null);
+              setCtxMenu({ x: e.evt.clientX, y: e.evt.clientY });
+            }}
             onTouchStart={(e) => {
               if (tool) {
                 const p = toMm(e.target.getStage()!);
@@ -2422,7 +2558,7 @@ export default function CanvasEditor() {
                     <RichTextC key={el.id} {...props} runs={!el.table && hasMarks(el) ? runsOf(el).map(({ fontFamily: f, ...r }) => ({ ...r, family: fontFamily(f) })) : undefined} fontsTick={fontsTick} onTransform={textLive} visible={el.visible && editing !== el.id} onDblClick={() => setEditing(el.id)} onDblTap={() => setEditing(el.id)} name={el.table ? "table-number" : undefined} height={undefined} text={el.text} fontSize={el.fontSize} {...fillGrad(el.fill, el.grad, el.width, el.fontSize * (el.lineHeight ?? 1.2) * Math.max(1, el.text.split("\n").length))} fontFamily={fontFamily(el.fontFamily)} align={el.align}
                       fontStyle={fontStyleOf(el)} textDecoration={el.underline ? "underline" : ""} lineHeight={el.lineHeight ?? 1.2} />
                   );
-                if (el.type === "rect") return <Rect key={el.id} {...props} {...(el.hollow ? { fill: "transparent", ...strokeGrad(el.fill, el.grad, el.width, el.height), strokeWidth: el.borderW ?? 1 } : { ...fillGrad(el.fill, el.grad, el.width, el.height), stroke: el.stroke, strokeWidth: el.strokeW })} cornerRadius={el.radius} />;
+                if (el.type === "rect") return <Rect key={el.id} {...props} {...(el.hollow ? { fill: el.inner, fillEnabled: !!el.inner, ...strokeGrad(el.fill, el.grad, el.width, el.height), strokeWidth: el.borderW ?? 1, hitStrokeWidth: Math.max(el.borderW ?? 1, 3) } : { ...fillGrad(el.fill, el.grad, el.width, el.height), stroke: el.stroke, strokeWidth: el.strokeW })} cornerRadius={el.radius} />;
                 if (el.type === "tiles") return <TilesNode key={el.id} el={el} {...props} />;
                 if (el.type === "line")
                   return <Line key={el.id} {...props} points={[0, 0, el.width, 0]} {...strokeGrad(el.fill, el.grad, el.width, el.thickness, -el.thickness / 2)} strokeWidth={el.thickness} lineCap="round" dash={el.dash ? [0.01, el.thickness * 2] : undefined} hitStrokeWidth={4} />;
@@ -2469,6 +2605,17 @@ export default function CanvasEditor() {
       </aside>
       </div>
 
+      {ctxMenu && sels.length > 0 && (
+        <ContextMenu at={ctxMenu} onClose={() => setCtxMenu(null)} items={[
+          ...ORDER.map(([how, t, hint, icon]) => ({ label: tr(t), hint: tr(hint), icon: ICONS[icon], onClick: () => reorder(how), disabled: how === "front" || how === "forward" ? atFront : atBack })),
+          "sep" as const,
+          { label: tr("Duplica"), hint: "Ctrl+D", icon: ICONS.copy, onClick: duplicateSel },
+          { label: tr("Copia"), hint: "Ctrl+C", icon: ICONS.clip, onClick: copySel },
+          { label: tr("Incolla"), hint: "Ctrl+V", icon: ICONS.paste, onClick: pasteClip, disabled: !hasClip },
+          "sep" as const,
+          { label: tr("Elimina"), hint: tr("Canc"), icon: ICONS.trash, onClick: removeSel, danger: true },
+        ]} />
+      )}
       {/* Móvil: acciones de la selección y barra de pestañas, en la zona del pulgar */}
       {tab === "canvas" && sels.length > 0 && (
         <div className="fixed inset-x-2 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] flex flex-wrap justify-center gap-2 rounded-2xl bg-surface/95 p-2 shadow-lg ring-1 ring-laguna/60 backdrop-blur md:hidden">

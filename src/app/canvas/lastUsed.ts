@@ -7,7 +7,7 @@ const KEY = "menudo:canvas:last";
 export type LastGroup = "text" | "shape" | "object" | "line" | "image";
 export type Last = {
   text?: { fill?: string; fontFamily?: FontKey };
-  shape?: { fill?: string; grad?: Grad | null; hollow?: boolean; borderW?: number }; // rectángulos, círculos y formas rellenas
+  shape?: { fill?: string; grad?: Grad | null; hollow?: boolean; borderW?: number; inner?: string | null }; // rectángulos, círculos y formas rellenas
   object?: { fill?: string }; // iconos de línea (café, vino…)
   line?: { fill?: string; thickness?: number };
   image?: { radius?: number };
@@ -25,7 +25,7 @@ export function groupOf(e: El): LastGroup | null {
 // Qué campos de cada grupo se recuerdan
 const FIELDS: Record<LastGroup, string[]> = {
   text: ["fill", "fontFamily"],
-  shape: ["fill", "grad", "hollow", "borderW"],
+  shape: ["fill", "grad", "hollow", "borderW", "inner"],
   object: ["fill"],
   line: ["fill", "thickness"],
   image: ["radius"],
@@ -49,7 +49,7 @@ export function loadLast(): Last {
     if (!r || typeof r !== "object") return {};
     const out: Last = {};
     if (r.text) out.text = { fill: hex(r.text.fill), fontFamily: FONT_KEYS.includes(r.text.fontFamily as string) ? (r.text.fontFamily as FontKey) : undefined };
-    if (r.shape) out.shape = { fill: hex(r.shape.fill), grad: grad(r.shape.grad), hollow: typeof r.shape.hollow === "boolean" ? r.shape.hollow : undefined, borderW: num(r.shape.borderW) };
+    if (r.shape) out.shape = { fill: hex(r.shape.fill), grad: grad(r.shape.grad), hollow: typeof r.shape.hollow === "boolean" ? r.shape.hollow : undefined, borderW: num(r.shape.borderW), inner: r.shape.inner === null ? null : hex(r.shape.inner) };
     if (r.object) out.object = { fill: hex(r.object.fill) };
     if (r.line) out.line = { fill: hex(r.line.fill), thickness: num(r.line.thickness) };
     if (r.image) out.image = { radius: num(r.image.radius) };
@@ -84,7 +84,7 @@ export function applyLast(last: Last, e: El): El {
   for (const k of FIELDS[g]) {
     const v = mem[k];
     if (v === undefined) continue;
-    patch[k] = k === "grad" && v === null ? undefined : v; // null = sin degradado
+    patch[k] = (k === "grad" || k === "inner") && v === null ? undefined : v; // null = sin degradado / vacía por dentro
   }
   return { ...e, ...patch } as El;
 }

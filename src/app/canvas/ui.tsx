@@ -18,6 +18,10 @@ export const chipOn = `glow glow-soft inline-flex cursor-pointer items-center ju
 
 export const ICONS = {
   up: "M6 15l6-6 6 6",
+  toFront: "M12 20V9M7 13l5-5 5 5M5 4h14",
+  forward: "M12 19V7M7 12l5-5 5 5",
+  backward: "M12 5v12M7 12l5 5 5-5",
+  toBack: "M12 4v11M7 11l5 5 5-5M5 20h14",
   down: "M6 9l6 6 6-6",
   left: "M15 6l-6 6 6 6",
   right: "M9 6l6 6-6 6",
