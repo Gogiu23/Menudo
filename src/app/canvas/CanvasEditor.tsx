@@ -965,9 +965,18 @@ export default function CanvasEditor() {
     return a.map((x) => (x.group && n.get(x.group) === 1 ? { ...x, group: undefined } : x));
   };
   // Agrupar: lo seleccionado forma un grupo nuevo (elementos sueltos, grupos enteros o elementos sacados de otros grupos)
+  // Los del grupo quedan seguidos en el orden de capas (a la altura del de más arriba), así en «Livelli» van juntos
   const group = () => {
     const g = uid();
-    setEls((a) => dissolveSingles(a.map((x) => (sels.includes(x.id) ? { ...x, group: g } : x))));
+    setEls((a) => {
+      const all = dissolveSingles(a.map((x) => (sels.includes(x.id) ? { ...x, group: g } : x)));
+      const inG = (x: El) => x.group === g;
+      const top = all.findLastIndex(inG);
+      if (top < 0) return all;
+      const rest = all.filter((x) => !inG(x));
+      rest.splice(all.slice(0, top).filter((x) => !inG(x)).length, 0, ...all.filter(inG));
+      return rest;
+    });
   };
   // Separar: solo lo seleccionado sale de su grupo. Con el grupo entero seleccionado se deshace; con un elemento suelto
   // (clic sobre él dentro del grupo), sale él y los demás siguen juntos
@@ -2271,15 +2280,36 @@ export default function CanvasEditor() {
             {(() => {
               const shown = [...els].reverse();
               const others = layerDrag ? shown.filter((x) => x.id !== layerDrag.id) : shown;
+              // Grupos: número por orden de aparición; los del mismo grupo seguidos van en un bloque con cabecera y sangría
+              const gNum = new Map<string, number>();
+              for (const x of shown) if (x.group && !gNum.has(x.group)) gNum.set(x.group, gNum.size + 1);
               return shown.map((e, j) => {
                 const held = layerDrag?.id === e.id;
+                const g = e.group;
+                const first = !!g && shown[j - 1]?.group !== g;
+                const last = !!g && shown[j + 1]?.group !== g;
+                const runIds = first ? shown.slice(j).filter((x, k, arr) => arr.slice(0, k + 1).every((y) => y.group === g)).map((x) => x.id) : [];
+                const gOn = first && runIds.every((i) => sels.includes(i));
                 // Las demás filas se apartan con suavidad para dejar hueco donde caerá la arrastrada; esta sigue al puntero
                 const i = others.indexOf(e);
                 const shift = layerDrag && !held ? (i + (i >= layerDrag.to ? 1 : 0) - j) * layerDrag.h : 0;
                 return (
-              <li key={e.id} data-id={e.id}
+              <Fragment key={e.id}>
+              {first && (
+                // Cabecera del grupo: separa el bloque del resto y, al pulsarla, selecciona el grupo entero
+                <li aria-hidden={!!layerDrag} className={`${j && !shown[j - 1].group ? "!mt-2.5 border-t border-laguna/80 pt-2" : j ? "!mt-2.5" : ""} ${layerDrag ? "opacity-40" : ""}`}>
+                  <button type="button" aria-pressed={gOn} title={tr("Seleziona il gruppo")}
+                    className={`glow flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-xs font-semibold tracking-wide text-mare uppercase ${focus} ${gOn ? "bg-laguna/40" : ""}`}
+                    onClick={(ev) => pick(e.id, ev.shiftKey || ev.ctrlKey || ev.metaKey)}>
+                    <Icon d={ICONS.group} className="size-4 shrink-0" />
+                    <span className="flex-1">{tr("Gruppo")} {gNum.get(g!)}</span>
+                    <span className="font-normal normal-case text-ink/55">{runIds.length} {tr("elementi")}</span>
+                  </button>
+                </li>
+              )}
+              <li data-id={e.id}
                 style={held ? { transform: `translateY(${layerDrag.dy}px) scale(1.03)` } : shift ? { transform: `translateY(${shift}px)` } : undefined}
-                className={`glow flex items-center gap-0.5 rounded-lg px-2 py-0.5 ${sels.includes(e.id) || held ? "bg-laguna/40" : ""} ${held ? "relative z-10 bg-surface shadow-[0_12px_28px_-10px_rgb(14_26_43/0.45)] ring-1 ring-mare/60" : "motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out"}`}>
+                className={`glow flex items-center gap-0.5 rounded-lg px-2 py-0.5 ${g ? "ml-2.5 rounded-l-none border-l-2 border-mare/60" : ""} ${sels.includes(e.id) || held ? "bg-laguna/40" : ""} ${held ? "relative z-10 bg-surface shadow-[0_12px_28px_-10px_rgb(14_26_43/0.45)] ring-1 ring-mare/60" : "motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out"}`}>
                 <button title={tr("Trascina per cambiare livello")} className={`min-w-0 flex-1 cursor-grab truncate rounded-md py-1.5 text-left text-sm active:cursor-grabbing ${focus} ${e.visible ? "" : "text-ink/40 line-through"}`}
                   onPointerDown={(ev) => {
                     if (ev.button !== 0) return;
@@ -2313,11 +2343,12 @@ export default function CanvasEditor() {
                       : <RectangleIcon size={16} weight="fill" />}
                   </span>
                   {label(e, tr)}
-                  {e.group && <span className="ml-1 text-xs text-ink/45">{tr("gruppo")}</span>}
                 </button>
                 <button title={tr("Mostra o nascondi")} aria-label={tr("Mostra o nascondi")} aria-pressed={!e.visible} className="glow glow-soft grid size-8 place-items-center rounded-md text-ink/60 hover:bg-laguna/30 hover:text-ink" onClick={() => patch(e.id, { visible: !e.visible })}><Icon d={e.visible ? ICONS.eye : ICONS.eyeOff} className="size-4" /></button>
                 <button title={tr("Blocca o sblocca")} aria-label={tr("Blocca o sblocca")} aria-pressed={e.locked} className="glow glow-soft grid size-8 place-items-center rounded-md text-ink/60 hover:bg-laguna/30 hover:text-ink" onClick={() => patch(e.id, { locked: !e.locked })}><Icon d={e.locked ? ICONS.lock : ICONS.unlock} className="size-4" /></button>
               </li>
+              {last && shown[j + 1] && <li aria-hidden className="!mt-2.5 h-px bg-laguna/80" />}
+              </Fragment>
                 );
               });
             })()}
