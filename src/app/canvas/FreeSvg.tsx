@@ -2,6 +2,8 @@
 
 import { useEffect, useId, useState } from "react";
 import Konva from "konva";
+import { hasMarks, layoutRich, runsOf } from "./richText";
+import { measure } from "./RichTextNode";
 import { El, fontFamily, fontStyleOf, Grad, gradEnd, gradPoints, PAPERS, Paper, SHAPES, tilePattern, tileScale } from "./model";
 
 /* Una página del editor libre dibujada en SVG (en mm), para el editor normal: vista previa, impresión y miniaturas.
@@ -44,8 +46,30 @@ function LinearGrad({ id, color, g, w, h, oy = 0 }: { id: string; color: string;
 
 type Metrics = { fontBoundingBoxAscent?: number; fontBoundingBoxDescent?: number; actualBoundingBoxAscent: number; actualBoundingBoxDescent: number };
 
+// Texto con fragmentos de otro estilo: la misma maquetación que el lienzo (RichTextNode.ts), un <tspan> por tramo
+function RichSvg({ el, uid }: { el: Extract<El, { type: "text" }>; uid: string }) {
+  const lh = el.lineHeight ?? 1.2;
+  const runs = runsOf(el).map(({ fontFamily: f, ...r }) => ({ ...r, family: fontFamily(f) }));
+  const L = layoutRich(runs, el.width, lh, el.align, measure, el.fontSize);
+  const gid = `${uid}g`;
+  return (
+    <>
+      {el.grad && <defs><LinearGrad id={gid} color={el.fill} g={el.grad} w={el.width} h={L.h} /></defs>}
+      <text xmlSpace="preserve">
+        {L.lines.flatMap((l, i) => l.pieces.map((p, j) => (
+          <tspan key={`${i}-${j}`} x={p.x} y={l.base} fill={p.ownFill ? p.fill : el.grad ? `url(#${gid})` : el.fill} fontFamily={p.family} fontSize={p.fontSize}
+            fontWeight={p.bold ? 700 : 400} fontStyle={p.italic ? "italic" : "normal"} textDecoration={p.underline ? "underline" : undefined}>
+            {p.t}
+          </tspan>
+        )))}
+      </text>
+    </>
+  );
+}
+
 function TextSvg({ el, uid, table }: { el: Extract<El, { type: "text" }>; uid: string; table?: string }) {
   const text = el.table && table !== undefined ? table : el.text;
+  if (!el.table && hasMarks(el)) return <RichSvg el={el} uid={uid} />;
   const lh = el.lineHeight ?? 1.2;
   const font = fontFamily(el.fontFamily);
   // Konva parte el texto con sus propias medidas: se le pide el resultado

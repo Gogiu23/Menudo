@@ -1,6 +1,6 @@
 import Konva from "konva";
 import { formatPrice } from "../price";
-import { common, El, FONTS, FontKey, fontFamily, fontStyleOf, INK, PAPERS, Paper, uid, type Link, designSize } from "./model";
+import { common, El, FontKey, fontFamily, fontStyleOf, INK, PAPERS, Paper, uid, type Link, designSize } from "./model";
 
 /* Convierte la carta del editor principal (ContentPage) en elementos del lienzo.
    Se calcula en A4 (210 × 297 mm), con las mismas medidas que el CSS original, y al final se escala al papel. */
@@ -101,7 +101,7 @@ function scaleTo(out: El[], paper: Paper): El[] {
 async function loadFonts() {
   // allSettled: si una fuente no baja (sin red), se mide con la de reserva en vez de fallar
   await Promise.allSettled(
-    FONTS.flatMap((f) => ["400", "700", "italic 400", "italic 700"].map((s) => document.fonts.load(`${s} 16px ${fontFamily(f.key)}`))),
+    (["sans", "display"] as FontKey[]).flatMap((f) => ["400", "700", "italic 400", "italic 700"].map((s) => document.fonts.load(`${s} 16px ${fontFamily(f)}`))), // las dos letras de la plantilla
   );
 }
 

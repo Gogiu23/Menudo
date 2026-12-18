@@ -2,6 +2,7 @@
    se vea igual que el resto de la página. Se duplican aquí, y no se importan del editor, para no arrastrar todo su
    código a esta ruta ni tocar un archivo que cambia a menudo: si cambia el estilo del editor, cambia aquí también. */
 
+import { useState } from "react";
 import { gradEnd, PALETTE, SHAPES, TRANSPARENT, type Grad, type ShapeKind } from "./model";
 import type { Tr } from "./i18n";
 
@@ -217,6 +218,38 @@ export function Switch({ checked, onChange, children }: { checked: boolean; onCh
 }
 
 // Campo numérico con botones − / + (con el teclado sirven las flechas del propio campo)
+// Campo numérico que deja borrarlo y escribir otro número: mientras se escribe se muestra lo tecleado (aunque esté vacío o
+// a medias, como «1,» o «0,»); cada número válido se aplica al momento y al salir del campo se vuelve al valor real
+export function NumInput({ value, min = -Infinity, round = 10, onCommit, ...rest }: { value: number; min?: number; round?: number; onCommit: (v: number) => void } & Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "min" | "type">) {
+  const [draft, setDraft] = useState<{ text: string; for: number } | null>(null); // for: valor al que corresponde lo tecleado
+  const shown = draft && draft.for === value ? draft.text : String(Math.round(value * round) / round);
+  return (
+    <input
+      {...rest} type="text" inputMode="decimal" value={shown}
+      onChange={(e) => {
+        const text = e.target.value;
+        const v = Number(text.replace(",", "."));
+        const ok = text.trim() !== "" && Number.isFinite(v) && v >= min;
+        setDraft({ text, for: ok ? v : value });
+        if (ok && v !== value) onCommit(v);
+      }}
+      onKeyDown={(e) => {
+        rest.onKeyDown?.(e);
+        if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+          e.preventDefault();
+          const step = Number(rest.step) || 1;
+          onCommit(Math.max(min, Math.round((value + (e.key === "ArrowUp" ? step : -step)) * 100) / 100));
+          setDraft(null);
+        }
+      }}
+      onBlur={(e) => {
+        rest.onBlur?.(e);
+        setDraft(null);
+      }}
+    />
+  );
+}
+
 export function Num({ label, value, min, step = 1, onChange }: { label: string; value: number; min?: number; step?: number; onChange: (v: number) => void }) {
   const bump = (d: number) => onChange(Math.max(min ?? -Infinity, Math.round((value + d) * 100) / 100));
   const btn = "grid size-7 shrink-0 cursor-pointer place-items-center rounded-md text-base leading-none text-ink/70 transition-colors hover:bg-laguna/40 hover:text-ink active:bg-laguna/60";
@@ -225,11 +258,9 @@ export function Num({ label, value, min, step = 1, onChange }: { label: string; 
       {label}
       <span className="glow flex shrink-0 items-center rounded-lg border border-transparent bg-laguna/20 p-0.5 transition-[background-color,box-shadow,border-color] focus-within:border-mare focus-within:bg-surface focus-within:shadow-[0_0_0_4px_color-mix(in_oklab,var(--color-mare)_22%,transparent)] hover:bg-laguna/30">
         <button type="button" tabIndex={-1} aria-hidden className={btn} onClick={() => bump(-step)}>−</button>
-        <input
-          type="number" step="any" min={min}
+        <NumInput
+          step={step} min={min} value={value} onCommit={onChange}
           className="w-14 bg-transparent text-center text-sm font-normal tabular-nums outline-none"
-          value={Math.round(value * 10) / 10}
-          onChange={(e) => onChange(Math.max(min ?? -Infinity, Number(e.target.value) || 0))}
         />
         <button type="button" tabIndex={-1} aria-hidden className={btn} onClick={() => bump(step)}>+</button>
       </span>

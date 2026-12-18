@@ -80,6 +80,22 @@ export const FONTS = [
   { label: "Montserrat", key: "montserrat", cssVar: "--font-montserrat", fallback: "system-ui, sans-serif" },
   { label: "Great Vibes", key: "greatvibes", cssVar: "--font-greatvibes", fallback: "cursive" },
   { label: "Dancing Script", key: "dancing", cssVar: "--font-dancing", fallback: "cursive" },
+  { label: "Cormorant", key: "cormorant", cssVar: "--font-cormorant", fallback: "Georgia, serif" },
+  { label: "EB Garamond", key: "garamond", cssVar: "--font-garamond", fallback: "Georgia, serif" },
+  { label: "Baskerville", key: "baskerville", cssVar: "--font-baskerville", fallback: "Georgia, serif" },
+  { label: "DM Serif", key: "dmserif", cssVar: "--font-dmserif", fallback: "Georgia, serif" },
+  { label: "Abril Fatface", key: "abril", cssVar: "--font-abril", fallback: "Georgia, serif" },
+  { label: "Cinzel", key: "cinzel", cssVar: "--font-cinzel", fallback: "Georgia, serif" },
+  { label: "Raleway", key: "raleway", cssVar: "--font-raleway", fallback: "system-ui, sans-serif" },
+  { label: "Poppins", key: "poppins", cssVar: "--font-poppins", fallback: "system-ui, sans-serif" },
+  { label: "Josefin Sans", key: "josefin", cssVar: "--font-josefin", fallback: "system-ui, sans-serif" },
+  { label: "Quicksand", key: "quicksand", cssVar: "--font-quicksand", fallback: "system-ui, sans-serif" },
+  { label: "Oswald", key: "oswald", cssVar: "--font-oswald", fallback: "system-ui, sans-serif" },
+  { label: "Bebas Neue", key: "bebas", cssVar: "--font-bebas", fallback: "system-ui, sans-serif" },
+  { label: "Pacifico", key: "pacifico", cssVar: "--font-pacifico", fallback: "cursive" },
+  { label: "Satisfy", key: "satisfy", cssVar: "--font-satisfy", fallback: "cursive" },
+  { label: "Caveat", key: "caveat", cssVar: "--font-caveat", fallback: "cursive" },
+  { label: "Amatic SC", key: "amatic", cssVar: "--font-amatic", fallback: "cursive" },
 ] as const;
 export type FontKey = (typeof FONTS)[number]["key"];
 
@@ -96,6 +112,9 @@ export type Grad = { to: string; angle: number; from?: number }; // from: dónde
 export type Base = { hollow?: boolean; borderW?: number; grad?: Grad; id: string; x: number; y: number; width: number; height: number; rotation: number; opacity: number; visible: boolean; locked: boolean; group?: string };
 // Enlace con un dato de la carta del editor normal (ver menuLink.ts). s/i: sección y plato; v: último valor sincronizado
 export type Link = { f: "name" | "subtitle" | "address" | "phone" | "email" | "web" | "totalLabel" | "totalPrice" | "totalNote" | "sec" | "item" | "desc" | "price"; s?: number; i?: number; v: string };
+// Estilo propio de un fragmento del texto (richText.ts): solo lo que cambia respecto a la caja; a, b: caracteres [a, b)
+export type MarkStyle = { bold?: boolean; italic?: boolean; underline?: boolean; fill?: string; fontSize?: number; fontFamily?: FontKey };
+export type Mark = MarkStyle & { a: number; b: number };
 export type TextEl = Base & {
   type: "text";
   text: string;
@@ -108,6 +127,7 @@ export type TextEl = Base & {
   link?: Link;
   align: "left" | "center" | "right";
   lineHeight?: number;
+  marks?: Mark[]; // partes del texto con otro estilo (negrita, color, tamaño, letra…)
   // Número de mesa: al exportar, su texto se sustituye por el de cada copia (o queda vacío); en pantalla es solo un aviso
   table?: boolean;
 };

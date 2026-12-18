@@ -1,4 +1,4 @@
-import type { El, Link } from "./model";
+import type { El, Link, Mark } from "./model";
 
 /* Textos del lienzo enlazados a la carta del editor normal (clave «menudo:menu»).
    Cada enlace guarda en `v` el último valor sincronizado: así se sabe qué lado cambió.
@@ -57,11 +57,27 @@ const mapLinked = (pages: El[][], fn: (e: Linked) => El) => {
 };
 
 /** Trae al lienzo lo que cambió en la carta. Devuelve las mismas páginas si no hay nada nuevo. */
+// Tras cambiar el texto, los fragmentos con otro estilo (richText.ts) siguen a su texto: lo de antes y lo de después del
+// cambio no se mueve de su sitio y lo nuevo toma el estilo del fragmento en que cae
+export function shiftMarks(old: string, text: string, marks: Mark[] | undefined): Mark[] | undefined {
+  if (!marks?.length || old === text) return marks;
+  let p = 0;
+  while (p < old.length && p < text.length && old[p] === text[p]) p++;
+  let s = 0;
+  while (s < old.length - p && s < text.length - p && old[old.length - 1 - s] === text[text.length - 1 - s]) s++;
+  const d = text.length - old.length;
+  const end = old.length - s; // a partir de aquí, lo de después del cambio
+  const at = (i: number, isEnd: boolean) => (i <= p ? i : i >= end ? i + d : isEnd ? text.length - s : p);
+  const out = marks.map((m) => ({ ...m, a: at(m.a, false), b: at(m.b, true) })).filter((m) => m.b > m.a);
+  return out.length ? out : undefined;
+}
+
 export function pullLinks(pages: El[][], menu: MenuData | null, fmt: Fmt): El[][] {
   if (!menu) return pages;
   return mapLinked(pages, (e) => {
     const cur = readValue(menu, e.link, fmt);
-    return cur === undefined || cur === e.link.v ? e : { ...e, text: cur, link: { ...e.link, v: cur } };
+    // Los fragmentos con otro estilo siguen a su texto (lo que cambió toma el estilo de lo de antes)
+    return cur === undefined || cur === e.link.v ? e : { ...e, text: cur, marks: shiftMarks(e.text, cur, e.marks), link: { ...e.link, v: cur } };
   });
 }
 

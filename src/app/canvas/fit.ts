@@ -1,4 +1,4 @@
-import type { El } from "./model";
+import type { El, Mark } from "./model";
 
 /* Ajusta el diseño de una página a otro tamaño de papel (al cambiar el papel en el editor avanzado).
 
@@ -19,11 +19,17 @@ const NEAR = 0.02; // «ocupa todo el lado» o «toca el borde»: dentro del 2 %
 // Alto que se usa para la caja de un texto: el guardado o, como mínimo, una línea (crece con su contenido)
 const heightOf = (e: El) => (e.type === "text" ? Math.max(e.height || 0, e.fontSize * (e.lineHeight ?? 1.2)) : e.type === "line" ? e.thickness : e.height);
 
+// Tamaños propios de las partes de un texto (como scaleMarks de richText.ts: aquí no se puede importar, lo usan las pruebas con Node)
+const marksScaled = (marks: Mark[], k: number) => marks.map((m) => (m.fontSize ? { ...m, fontSize: m.fontSize * k } : m));
+
 // Todas las medidas del elemento multiplicadas por k (la posición se calcula aparte)
 function scaled(e: El, k: number): El {
   const s = { ...e, width: e.width * k, height: e.height * k } as El;
   if (e.borderW !== undefined) s.borderW = e.borderW * k;
-  if (s.type === "text" && e.type === "text") s.fontSize = e.fontSize * k;
+  if (s.type === "text" && e.type === "text") {
+    s.fontSize = e.fontSize * k;
+    if (e.marks) s.marks = marksScaled(e.marks, k);
+  }
   if (s.type === "rect" && e.type === "rect") {
     s.radius = e.radius * k;
     if (e.strokeW !== undefined) s.strokeW = e.strokeW * k;
@@ -157,6 +163,8 @@ function carry(g: El, o: El): El {
   if (s.type === "text" && o.type === "text") {
     Object.assign(s, { fill: o.fill, fontFamily: o.fontFamily, bold: o.bold, italic: o.italic, underline: o.underline, align: o.align });
     if (!o.link) s.text = o.text; // textos propios de la plantilla («Tavolo n.:»…): pueden estar reescritos
+    // Las partes con otro estilo (richText.ts), si el texto es el mismo; sus tamaños, en proporción al nuevo cuerpo
+    if (o.marks && s.text === o.text) s.marks = marksScaled(o.marks, s.fontSize / o.fontSize);
   } else if (s.type === "rect" && o.type === "rect") Object.assign(s, { fill: o.fill, stroke: o.stroke });
   else if ((s.type === "tiles" && o.type === "tiles") || (s.type === "line" && o.type === "line") || (s.type === "shape" && o.type === "shape")) s.fill = o.fill;
   if (s.type === "line" && o.type === "line") s.dash = o.dash;

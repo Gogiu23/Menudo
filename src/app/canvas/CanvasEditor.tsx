@@ -10,13 +10,13 @@ import type Konva from "konva";
    Fase 2: panel de propiedades completo y panel de capas (orden, ocultar, bloquear, duplicar).
    Todas las medidas del modelo están en mm; el Stage se escala para mostrarlas. */
 
-import { common, Copies, COPIES, COPY_NAMES, El, FONTS, FontKey, fontFamily, type FreeDoc, type Link as MenuLink, fontStyleOf, fillGrad, Grad, gradEnd, gradPoints, TRANSPARENT, LEGACY_WHITE, newText, PALETTE, PAPER_WHITE, PAPERS, Paper, BASES, basePaper, isDigital, isLandscape, isMinuta, isSquare, paperName, pxSize, rotated, SHAPES, ShapeKind, sheetFor, strokeGrad, tilePattern, tileScale, uid } from "./model";
+import { common, Copies, COPIES, COPY_NAMES, El, FONTS, FontKey, fontFamily, type FreeDoc, type Link as MenuLink, fontStyleOf, fillGrad, Grad, gradEnd, gradPoints, TRANSPARENT, LEGACY_WHITE, newText, PALETTE, PAPER_WHITE, PAPERS, Paper, type Mark, BASES, basePaper, isDigital, isLandscape, isMinuta, isSquare, paperName, pxSize, rotated, SHAPES, ShapeKind, sheetFor, strokeGrad, tilePattern, tileScale, uid } from "./model";
 import { designs, parts, type Design, type Part } from "./archive";
 import { readClip, writeClip } from "./clipboard";
 import { adaptPages, fitPage, pageKind, type MenuTemplates } from "./fit";
 import { askConfirm } from "../confirmDialog";
 import { menuToPages, readSavedMenu } from "./menuTemplate";
-import { Block, Brand, chip, chipOn, focus, Group, ColorRow, GradientControls, Icon, ICONS, iconBtn, input, Num, primary, Range, secondary, Seg, ShapeIcon, Switch } from "./ui";
+import { Block, Brand, chip, chipOn, focus, Group, ColorRow, GradientControls, Icon, ICONS, iconBtn, input, Num, NumInput, primary, Range, secondary, Seg, ShapeIcon, Switch } from "./ui";
 import { ArchiveIcon, FilesIcon, ForkKnifeIcon, GridFourIcon, ImageIcon, LayoutIcon, LineSegmentIcon, PaintBrushIcon, PuzzlePieceIcon, RectangleIcon, ShapesIcon, SparkleIcon, StackIcon, TextTIcon, type Icon as PhosphorIcon } from "@phosphor-icons/react";
 import { Tip } from "./Tip";
 import { applyLast, loadLast, remember, saveLast, type Last } from "./lastUsed";
@@ -31,6 +31,11 @@ import { okLink, pullLinks, pushLinks } from "./menuLink";
 import { convertToMenu } from "./menuConvert";
 import { formatPrice } from "../price";
 import { FreeSvg } from "./FreeSvg";
+import "./RichTextNode";
+import { RichEditor, type Sel } from "./RichEditor";
+import { applyMark, hasMarks, MARK_KEYS, runsOf, scaleMarks, stripMarks, styleAt } from "./richText";
+// Texto con fragmentos de otro estilo (RichTextNode.ts): un Konva.Text con el atributo `runs`
+const RichTextC = "RichText" as unknown as React.ComponentType<React.ComponentProps<typeof Text> & { runs?: unknown; fontsTick?: number }>;
 
 /* Dibujar formas arrastrando: cada herramienta sabe construir su elemento a partir de una geometría (caja, o línea con ángulo).
    Geo: x/y = esquina superior izquierda (o inicio de la línea), w/h = caja (o w = largo de la línea), angle en grados (solo líneas). */
@@ -192,8 +197,17 @@ const cleanPages = (pages: El[][]): El[][] =>
     p
       .filter((e) => e && typeof e === "object" && (e.type !== "shape" || e.kind in SHAPES))
       .map((e) => (e.grad ? { ...e, grad: okGrad(e.grad) } : e))
-      .map((e) => (e.type === "text" && e.link ? { ...e, link: okLink(e.link) } : e)),
+      .map((e) => (e.type === "text" && e.link ? { ...e, link: okLink(e.link) } : e))
+      .map((e) => (e.type === "text" && e.marks ? { ...e, marks: okMarks(e.marks) } : e)),
   );
+// Partes del texto con otro estilo: se descartan las dañadas (rango inválido) y las letras que ya no existen
+const okMarks = (v: unknown): Mark[] | undefined => {
+  if (!Array.isArray(v)) return undefined;
+  const out = v
+    .filter((m) => m && Number.isInteger(m.a) && Number.isInteger(m.b) && m.b > m.a)
+    .map((m) => (m.fontFamily && !FONTS.some((f) => f.key === m.fontFamily) ? { ...m, fontFamily: undefined } : m) as Mark);
+  return out.length ? out : undefined;
+};
 // El blanco roto de una versión intermedia vuelve a ser «blanco» (se muestra suavizado solo en modo oscuro)
 const okBg = (v: unknown) => (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? (v.toLowerCase() === LEGACY_WHITE ? PAPER_WHITE : v) : PAPER_WHITE);
 const MAX_HISTORY = 100;
@@ -321,6 +335,17 @@ const PAPER_PX: Partial<Record<string, number>> = { A6: 13, A5: 15, A4: 18, A3: 
 const DIGITAL_PX: Partial<Record<string, number>> = { IG1: 18, IG45: 20, IGS: 24, TV: 26 };
 // Nombre de cada copia en el folio (para los números de mesa): con 2 copias una encima de otra, arriba y abajo
 const copyNames = (copies: Copies, rows: number) => (copies === 2 && rows === 2 ? ["In alto", "In basso"] : COPY_NAMES[copies]);
+
+// Un cambio de estilo para toda la caja de texto (negrita, color, letra…) vale para todo su texto: los fragmentos que
+// tenían ese estilo propio lo pierden. El tamaño, en cambio, se reparte en proporción (lo grande sigue más grande)
+function merged(x: El, p: Partial<El>): El {
+  if (x.type !== "text" || !x.marks || "marks" in p) return { ...x, ...p } as El;
+  const keys = MARK_KEYS.filter((k) => k in p && k !== "fontSize");
+  const tp = p as Partial<Extract<El, { type: "text" }>>;
+  let marks = stripMarks(x.marks, keys);
+  if (tp.fontSize !== undefined && tp.fontSize !== x.fontSize) marks = scaleMarks(marks, tp.fontSize / x.fontSize);
+  return { ...x, ...p, marks } as El;
+}
 
 export default function CanvasEditor() {
   const [init] = useState(load);
@@ -499,7 +524,7 @@ export default function CanvasEditor() {
     lastKey.current = "";
     setHist((h) => (h.future.length ? { past: [...h.past, h.pages], pages: h.future[0], future: h.future.slice(1) } : h));
   };
-  const [, setFontsReady] = useState(0);
+  const [fontsTick, setFontsReady] = useState(0);
   const [sels, setSels] = useState<string[]>([]);
   const sel = sels.length === 1 ? sels[0] : null; // un solo elemento: se muestra el panel de propiedades
   const setSel = (id: string | null) => setSels(id ? [id] : []);
@@ -552,6 +577,9 @@ export default function CanvasEditor() {
   };
   const freshText = useRef<string | null>(null); // texto recién creado desde el menú: al abrirlo se selecciona entero
   const [editing, setEditing] = useState<string | null>(null); // texto que se está escribiendo directamente sobre la hoja
+  // Mientras se escribe: la parte seleccionada (caracteres [a, b)) y cuántas veces se ha repintado la caja tras dar formato
+  const [edSel, setEdSel] = useState<Sel | null>(null);
+  const [edVer, setEdVer] = useState({ id: "", n: 0 });
   const [panel, setPanel] = useState("text"); // sección abierta junto al carril de iconos (escritorio); "" = ninguna
   const [tab, setTab] = useState<"canvas" | "tools">("canvas"); // solo en móvil; en escritorio se ven las dos
   const [multi, setMulti] = useState(false); // modo táctil: tocar suma elementos a la selección
@@ -586,8 +614,17 @@ export default function CanvasEditor() {
   const { w, h } = PAPERS[paper];
 
   // Las fuentes web se descargan al usarse en el DOM: se piden aquí y se repinta el lienzo al llegar
+  // Solo las letras que usa el diseño (hay muchas: las demás bajan al abrir la lista, que muestra cada nombre con su letra)
+  const usedFonts = [...new Set(hist.pages.flat().flatMap((e) => (e.type === "text" ? [e.fontFamily, ...(e.marks ?? []).flatMap((m) => (m.fontFamily ? [m.fontFamily] : []))] : [])))].sort().join(",");
   useEffect(() => {
-    Promise.allSettled(FONTS.flatMap((f) => ["400", "700"].map((w) => document.fonts.load(`${w} 16px ${fontFamily(f.key)}`)))).then(() => setFontsReady((n) => n + 1));
+    const keys = usedFonts ? (usedFonts.split(",") as FontKey[]) : [];
+    Promise.allSettled(keys.flatMap((k) => ["400", "700", "italic 400", "italic 700"].map((w) => document.fonts.load(`${w} 16px ${fontFamily(k)}`)))).then(() => setFontsReady((n) => n + 1));
+  }, [usedFonts]);
+  // Y cada vez que llega una fuente (p. ej. al elegirla en la lista), se vuelven a medir los textos
+  useEffect(() => {
+    const bump = () => setFontsReady((n) => n + 1);
+    document.fonts.addEventListener("loadingdone", bump);
+    return () => document.fonts.removeEventListener("loadingdone", bump);
   }, []);
 
   // Ajusta el zoom para que la hoja quepa en el ancho disponible
@@ -740,7 +777,7 @@ export default function CanvasEditor() {
   const patch = (id: string, p: Partial<El>, merge = true) => {
     const el = els.find((x) => x.id === id);
     if (el) noteLast(el, p);
-    setEls((a) => a.map((x) => (x.id === id ? ({ ...x, ...p } as El) : x)), merge ? `patch:${id}:${Object.keys(p).join()}` : undefined);
+    setEls((a) => a.map((x) => (x.id === id ? merged(x, p) : x)), merge ? `patch:${id}:${Object.keys(p).join()}` : undefined);
   };
   const add = (e0: El) => {
     const e = applyLast(getLast(), e0); // estilo del último elemento parecido
@@ -1341,6 +1378,8 @@ export default function CanvasEditor() {
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector("dialog[open]")) return; // con un aviso abierto (askConfirm) los atajos del editor no actúan: Esc solo lo cancela
       const t = e.target as HTMLElement;
+      // Escribiendo en un campo o en la caja de texto de la hoja (contentEditable): las teclas son para escribir
+      const typing = /INPUT|TEXTAREA|SELECT/.test(t.tagName) || t.isContentEditable;
       // Esc: deja de seleccionar, aunque el foco esté en un campo del panel (se le quita el foco). Escribiendo sobre la hoja, Esc solo cierra la caja
       if (e.key === "Escape" && tool) {
         dragRef.current = null;
@@ -1348,14 +1387,14 @@ export default function CanvasEditor() {
         setTool(null);
         return;
       }
-      if (e.key === "Escape" && !(t.tagName === "TEXTAREA" && t.getAttribute("aria-label") === tr("Testo"))) {
-        if (/INPUT|TEXTAREA|SELECT/.test(t.tagName)) t.blur();
+      if (e.key === "Escape" && !t.isContentEditable) {
+        if (typing) t.blur();
         // Primero se quita la selección; sin nada seleccionado, Esc cierra la sección abierta del panel izquierdo
         if (sels.length) setSels([]);
         else setPanel("");
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && !/INPUT|TEXTAREA|SELECT/.test(t.tagName)) {
+      if ((e.ctrlKey || e.metaKey) && !typing) {
         const k = e.key.toLowerCase();
         if (k === "z") {
           e.preventDefault();
@@ -1371,7 +1410,7 @@ export default function CanvasEditor() {
         if (k === "v") { e.preventDefault(); pasteClip(); }
         return;
       }
-      if (/INPUT|TEXTAREA|SELECT/.test(t.tagName)) return;
+      if (typing) return;
       if (!sels.length) return;
       if (e.key === "Delete" || e.key === "Backspace") removeSel();
       const step = e.shiftKey ? 5 : 1;
@@ -1397,7 +1436,10 @@ export default function CanvasEditor() {
       : a === "top-center" || a === "bottom-center"
         ? { fontSize: Math.max(2, n.fontSize() * n.scaleY()) }
         : { width: Math.max(5, n.width() * n.scaleX()), fontSize: Math.max(2, n.fontSize() * n.scaleX()) };
-    n.setAttrs({ ...next, scaleX: 1, scaleY: 1 });
+    // Con fragmentos de otro tamaño, también ellos crecen o encogen en la misma proporción
+    const runs = n.getAttr("runs") as { fontSize: number }[] | undefined;
+    const k = "fontSize" in next && next.fontSize ? next.fontSize / n.fontSize() : 1;
+    n.setAttrs({ ...next, scaleX: 1, scaleY: 1, ...(runs && k !== 1 ? { runs: runs.map((r) => ({ ...r, fontSize: r.fontSize * k })) } : {}) });
   };
   // Doble clic en un tirador: la caja de cada texto seleccionado se ajusta a su texto (el renglón más largo, sin saltos automáticos)
   const fitTexts = () => {
@@ -1437,7 +1479,9 @@ export default function CanvasEditor() {
       const u: Partial<El> = { x: n.x(), y: n.y(), rotation: n.rotation() };
       if (el.type === "text") {
         // ya re-ajustado en vivo por textLive: ancho y cuerpo salen del propio nodo
-        (u as Partial<typeof el>).fontSize = Math.max(2, (n as Konva.Text).fontSize());
+        const fs = Math.max(2, (n as Konva.Text).fontSize());
+        (u as Partial<typeof el>).fontSize = fs;
+        if (el.marks && fs !== el.fontSize) (u as Partial<typeof el>).marks = scaleMarks(el.marks, fs / el.fontSize);
         u.width = Math.max(1, n.width());
       } else if (sx !== 1 || sy !== 1) {
         u.width = Math.max(1, n.width() * sx);
@@ -1516,7 +1560,7 @@ export default function CanvasEditor() {
     const hit = selEls.filter((x) => !x.locked && pick(x));
     if (!hit.length) return;
     noteLast(hit[0], p);
-    setEls((a) => a.map((x) => (sels.includes(x.id) && !x.locked && pick(x) ? ({ ...x, ...p } as El) : x)), `multi:${Object.keys(p).join()}`);
+    setEls((a) => a.map((x) => (sels.includes(x.id) && !x.locked && pick(x) ? merged(x, p) : x)), `multi:${Object.keys(p).join()}`);
   };
   const mTexts = selEls.filter(isText);
   const mFill = selEls.filter(isFill);
@@ -1554,14 +1598,23 @@ export default function CanvasEditor() {
     setEls((a) => a.map((x) => (sels.includes(x.id) && !x.locked && (dim === "width" || (x.type !== "text" && x.type !== "line")) ? ({ ...x, [dim]: ref[dim] } as El) : x)));
   };
   // Barra de texto (como en Canva): en la cabecera, en lugar del aviso, cuando la selección tiene algún texto. Cambia todos los textos seleccionados
-  const tx = mTexts[0];
+  const tx0 = mTexts[0];
+  // Escribiendo con una parte del texto seleccionada (no todo): el formato es solo para esa parte, y la barra muestra el suyo
+  const edEl = editing ? mTexts.find((x) => x.id === editing) : undefined;
+  const part = edEl && edSel && edSel.b > edSel.a && !(edSel.a === 0 && edSel.b >= edEl.text.length) ? edSel : null;
+  const tx = tx0 && part && edEl ? { ...edEl, ...styleAt(edEl, part.a) } : tx0;
+  const styleText = (p: Partial<TextEl>, at = part) => {
+    if (edEl && at) patch(edEl.id, { marks: applyMark(edEl, at.a, at.b, p) }, false);
+    else putSel(isText, p);
+    if (edEl) setEdVer((v) => ({ id: edEl.id, n: (v.id === edEl.id ? v.n : 0) + 1 })); // la caja se repinta con el nuevo formato
+  };
   const barBtn = `glow grid size-9 shrink-0 place-items-center rounded-lg text-ink/80 hover:bg-laguna/30 ${focus}`;
   const barOn = "bg-laguna/40 text-ink";
-  const stepSize = (k: number) => tx && putSel(isText, { fontSize: Math.max(2, Math.round((tx.fontSize + k) * 10) / 10) });
+  const stepSize = (k: number) => tx && styleText({ fontSize: Math.max(2, Math.round((tx.fontSize + k) * 10) / 10) });
   // También mientras se escribe sobre la hoja (con todo el texto seleccionado al añadirlo): los botones no le quitan el
   // foco a la caja de texto (mousedown sin efecto por defecto), así que se puede seguir escribiendo después de dar formato
   const textBar = tx && (
-    <div className="relative flex min-w-0 flex-1 items-end justify-center self-stretch"
+    <div data-text-bar className="relative flex min-w-0 flex-1 items-end justify-center self-stretch"
       onMouseDown={(e) => { if ((e.target as Element).closest("button")) e.preventDefault(); }}>
       {/* Pestaña: borde degradado arriba y a los lados; abajo se funde con la línea degradada de la cabecera */}
       <div role="toolbar" aria-label={tr("Testo")} className="ring-grad ring-grad-open relative flex items-center gap-1.5 rounded-t-2xl px-4 pt-2.5 pb-3"
@@ -1576,20 +1629,19 @@ export default function CanvasEditor() {
         </button>
         <div className="glow flex h-9 shrink-0 items-center rounded-lg border border-laguna">
           <button type="button" className={`${barBtn} size-8`} aria-label={tr("Riduci dimensione")} onClick={() => stepSize(-0.5)}>−</button>
-          <input type="number" aria-label={tr("Dimensione (mm)")} title={tr("Dimensione (mm)")} min={2} step={0.5} value={Math.round(tx.fontSize * 10) / 10}
-            onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v) && v >= 2) putSel(isText, { fontSize: v }); }}
-            className="w-12 bg-transparent text-center text-sm tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none" />
+          <NumInput aria-label={tr("Dimensione (mm)")} title={tr("Dimensione (mm)")} min={2} step={0.5} value={tx.fontSize} onCommit={(v) => styleText({ fontSize: v })}
+            className="w-12 bg-transparent text-center text-sm tabular-nums outline-none" />
           <button type="button" className={`${barBtn} size-8`} aria-label={tr("Aumenta dimensione")} onClick={() => stepSize(0.5)}>+</button>
         </div>
         <label title={tr("Colore")} className={`${barBtn} relative cursor-pointer`}>
           <span aria-hidden className="text-[17px] font-bold leading-none">A</span>
           <span aria-hidden className="absolute bottom-1.5 left-2 right-2 h-1 rounded-full ring-1 ring-ink/20" style={{ background: tx.fill }} />
-          <input type="color" aria-label={tr("Colore")} value={/^#[0-9a-f]{6}$/i.test(tx.fill) ? tx.fill : "#000000"} onChange={(e) => putSel(isText, { fill: e.target.value })} className="absolute inset-0 size-full cursor-pointer opacity-0" />
+          <input type="color" aria-label={tr("Colore")} value={/^#[0-9a-f]{6}$/i.test(tx.fill) ? tx.fill : "#000000"} onChange={(e) => styleText({ fill: e.target.value })} className="absolute inset-0 size-full cursor-pointer opacity-0" />
         </label>
         <span aria-hidden className="mx-0.5 h-6 w-px shrink-0 bg-laguna" />
-        <Tip label={tr("Grassetto")}><button type="button" aria-pressed={tx.bold} aria-label={tr("Grassetto")} className={`${barBtn} font-bold ${tx.bold ? barOn : ""}`} onClick={() => putSel(isText, { bold: !tx.bold })}>B</button></Tip>
-        <Tip label={tr("Corsivo")}><button type="button" aria-pressed={tx.italic} aria-label={tr("Corsivo")} className={`${barBtn} font-serif italic ${tx.italic ? barOn : ""}`} onClick={() => putSel(isText, { italic: !tx.italic })}>I</button></Tip>
-        <Tip label={tr("Sottolineato")}><button type="button" aria-pressed={!!tx.underline} aria-label={tr("Sottolineato")} className={`${barBtn} underline underline-offset-2 ${tx.underline ? barOn : ""}`} onClick={() => putSel(isText, { underline: !tx.underline })}>U</button></Tip>
+        <Tip label={tr("Grassetto")}><button type="button" aria-pressed={tx.bold} aria-label={tr("Grassetto")} className={`${barBtn} font-bold ${tx.bold ? barOn : ""}`} onClick={() => styleText({ bold: !tx.bold })}>B</button></Tip>
+        <Tip label={tr("Corsivo")}><button type="button" aria-pressed={tx.italic} aria-label={tr("Corsivo")} className={`${barBtn} font-serif italic ${tx.italic ? barOn : ""}`} onClick={() => styleText({ italic: !tx.italic })}>I</button></Tip>
+        <Tip label={tr("Sottolineato")}><button type="button" aria-pressed={!!tx.underline} aria-label={tr("Sottolineato")} className={`${barBtn} underline underline-offset-2 ${tx.underline ? barOn : ""}`} onClick={() => styleText({ underline: !tx.underline })}>U</button></Tip>
         {(["left", "center", "right"] as const).map((al) => {
           const t = tr(`Allinea testo ${al === "left" ? "a sinistra" : al === "center" ? "al centro" : "a destra"}`);
           return (
@@ -1603,18 +1655,17 @@ export default function CanvasEditor() {
         <span aria-hidden className="mx-0.5 h-6 w-px shrink-0 bg-laguna" />
         <label title={tr("Interlinea")} className="glow flex h-9 shrink-0 items-center gap-1 rounded-lg border border-laguna pl-2 text-xs text-ink/70">
           <span aria-hidden>↕</span>
-          <input type="number" aria-label={tr("Interlinea")} min={0.5} step={0.1} value={tx.lineHeight ?? 1.2}
-            onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v) && v >= 0.5) putSel(isText, { lineHeight: v }); }}
+          <NumInput aria-label={tr("Interlinea")} min={0.5} step={0.1} round={100} value={tx.lineHeight ?? 1.2} onCommit={(v) => putSel(isText, { lineHeight: v })}
             className="w-12 bg-transparent text-center text-sm text-ink tabular-nums outline-none" />
         </label>
         <Tip label={tr("Copia stile")}><button type="button" aria-label={tr("Copia stile")} className={barBtn} onClick={() => setStyleClip({ fontFamily: tx.fontFamily, fontSize: tx.fontSize, bold: tx.bold, italic: tx.italic, underline: tx.underline, align: tx.align, fill: tx.fill, grad: tx.grad, lineHeight: tx.lineHeight, opacity: tx.opacity })}><Icon d={ICONS.copy} className="size-[18px]" /></button></Tip>
-        <Tip label={tr("Applica stile")}><button type="button" aria-label={tr("Applica stile")} disabled={!styleClip} className={`${barBtn} disabled:text-ink/30`} onClick={() => styleClip && putSel(isText, styleClip)}><PaintBrushIcon size={18} weight="fill" aria-hidden /></button></Tip>
+        <Tip label={tr("Applica stile")}><button type="button" aria-label={tr("Applica stile")} disabled={!styleClip} className={`${barBtn} disabled:text-ink/30`} onClick={() => styleClip && styleText(styleClip)}><PaintBrushIcon size={18} weight="fill" aria-hidden /></button></Tip>
       </div>
       {/* Fuera de la cabecera (portal): la cabecera lleva overflow-hidden y recortaba la lista, que se despliega por debajo de ella */}
       {fontOpen && fontPos && createPortal(
         <div data-font-pop style={{ left: fontPos.left, top: fontPos.top }} className="fixed z-50 w-60 rounded-xl border border-laguna/60 bg-surface p-1 shadow-[0_10px_30px_-10px_rgb(14_26_43/0.35)]"
           onMouseDown={(e) => { if ((e.target as Element).closest("button")) e.preventDefault(); }}>
-          <FontList value={tx.fontFamily} tr={tr} onPick={(k) => { putSel(isText, { fontFamily: k }); setFontOpen(false); }} />
+          <FontList value={tx.fontFamily} tr={tr} onPick={(k) => { styleText({ fontFamily: k }); setFontOpen(false); }} />
         </div>,
         document.body,
       )}
@@ -2368,7 +2419,7 @@ export default function CanvasEditor() {
                 };
                 if (el.type === "text")
                   return (
-                    <Text key={el.id} {...props} onTransform={textLive} visible={el.visible && editing !== el.id} onDblClick={() => setEditing(el.id)} onDblTap={() => setEditing(el.id)} name={el.table ? "table-number" : undefined} height={undefined} text={el.text} fontSize={el.fontSize} {...fillGrad(el.fill, el.grad, el.width, el.fontSize * (el.lineHeight ?? 1.2) * Math.max(1, el.text.split("\n").length))} fontFamily={fontFamily(el.fontFamily)} align={el.align}
+                    <RichTextC key={el.id} {...props} runs={!el.table && hasMarks(el) ? runsOf(el).map(({ fontFamily: f, ...r }) => ({ ...r, family: fontFamily(f) })) : undefined} fontsTick={fontsTick} onTransform={textLive} visible={el.visible && editing !== el.id} onDblClick={() => setEditing(el.id)} onDblTap={() => setEditing(el.id)} name={el.table ? "table-number" : undefined} height={undefined} text={el.text} fontSize={el.fontSize} {...fillGrad(el.fill, el.grad, el.width, el.fontSize * (el.lineHeight ?? 1.2) * Math.max(1, el.text.split("\n").length))} fontFamily={fontFamily(el.fontFamily)} align={el.align}
                       fontStyle={fontStyleOf(el)} textDecoration={el.underline ? "underline" : ""} lineHeight={el.lineHeight ?? 1.2} />
                   );
                 if (el.type === "rect") return <Rect key={el.id} {...props} {...(el.hollow ? { fill: "transparent", ...strokeGrad(el.fill, el.grad, el.width, el.height), strokeWidth: el.borderW ?? 1 } : { ...fillGrad(el.fill, el.grad, el.width, el.height), stroke: el.stroke, strokeWidth: el.strokeW })} cornerRadius={el.radius} />;
@@ -2385,27 +2436,27 @@ export default function CanvasEditor() {
             </Layer>
           </Stage>
           {editEl && (
-            <textarea
-              aria-label={tr("Testo")} autoFocus rows={1} value={editEl.text}
-              onFocus={(e) => {
-                const t = e.currentTarget;
-                if (freshText.current === editEl.id) t.select();
-                else t.setSelectionRange(t.value.length, t.value.length);
+            <RichEditor
+              key={editEl.id} el={editEl} zoom={zoom} label={tr("Testo")}
+              version={edVer.id === editEl.id ? edVer.n : 0} sel={edSel} selectAll={() => freshText.current === editEl.id}
+              onSel={setEdSel}
+              onChange={(p) => patch(editEl.id, p)}
+              onKey={(e, s) => {
+                // Atajos de formato, con la selección de ese momento (la de React puede llegar un instante tarde)
+                const k = (e.ctrlKey || e.metaKey) && !e.altKey ? e.key.toLowerCase() : "";
+                if (k !== "b" && k !== "i" && k !== "u") return false;
+                const at = s.b > s.a && !(s.a === 0 && s.b >= editEl.text.length) ? s : null;
+                const cur = at ? styleAt(editEl, at.a) : { bold: editEl.bold, italic: editEl.italic, underline: !!editEl.underline };
+                setEdSel(s);
+                styleText(k === "b" ? { bold: !cur.bold } : k === "i" ? { italic: !cur.italic } : { underline: !cur.underline }, at);
+                return true;
               }}
-              ref={(t) => { if (t) { t.style.height = "auto"; t.style.height = `${t.scrollHeight}px`; } }}
-              onChange={(e) => patch(editEl.id, { text: e.target.value })}
-              onBlur={() => {
+              onDone={() => {
                 if (!editEl.text.trim()) { setEls((a) => a.filter((x) => x.id !== editEl.id)); setSels([]); } // un testo vuoto non resta sulla carta
                 freshText.current = null;
+                setEdSel(null);
                 setEditing(null);
               }}
-              onKeyDown={(e) => { if (e.key === "Escape" || (e.key === "Enter" && (e.ctrlKey || e.metaKey))) { e.preventDefault(); e.currentTarget.blur(); } }}
-              style={{
-                left: editEl.x * zoom, top: editEl.y * zoom, width: editEl.width * zoom, fontSize: editEl.fontSize * zoom, lineHeight: editEl.lineHeight ?? 1.2,
-                fontFamily: fontFamily(editEl.fontFamily), fontWeight: editEl.bold ? 700 : 400, fontStyle: editEl.italic ? "italic" : "normal", textDecoration: editEl.underline ? "underline" : "none",
-                textAlign: editEl.align, color: editEl.fill, opacity: editEl.opacity, transform: `rotate(${editEl.rotation}deg)`, transformOrigin: "0 0",
-              }}
-              className="absolute z-10 m-0 block resize-none overflow-hidden border-0 bg-transparent p-0 outline-2 outline-offset-2 outline-mare"
             />
           )}
         </div>
