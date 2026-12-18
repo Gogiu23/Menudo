@@ -12,7 +12,7 @@ const titillium = Titillium_Web({
   weight: ["300", "400", "600", "700"],
   style: ["normal", "italic"],
 });
-// Tipos de letra que se pueden elegir en el menú (FONTS en Editor.tsx)
+// Tipos de letra que se pueden elegir en el menú
 const playfair = Playfair_Display({ variable: "--font-playfair", subsets: ["latin"], style: ["normal", "italic"] });
 const lora = Lora({ variable: "--font-lora", subsets: ["latin"], style: ["normal", "italic"] });
 const montserrat = Montserrat({ variable: "--font-montserrat", subsets: ["latin"], style: ["normal", "italic"] });
@@ -59,7 +59,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <head>
         {/* beforeinstallprompt llega una sola vez y puede hacerlo antes de que cargue el editor (va en un chunk aparte):
-            se recoge aquí, lo primero, y el aviso de instalación lo lee de window.__installEvent (Editor.tsx) */}
+            se recoge aquí, lo primero, y el aviso de instalación lo lee de window.__installEvent (Home.tsx) */}
         <script
           dangerouslySetInnerHTML={{
             __html: 'addEventListener("beforeinstallprompt",function(e){e.preventDefault();window.__installEvent=e});',

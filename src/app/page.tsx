@@ -2,9 +2,9 @@
 
 import dynamic from "next/dynamic";
 
-// Solo cliente: el editor lee localStorage al iniciar
-const Editor = dynamic(() => import("./Editor"), { ssr: false });
+// Solo cliente: la página principal lee localStorage al iniciar
+const Home = dynamic(() => import("./Home"), { ssr: false });
 
-export default function Home() {
-  return <Editor />;
+export default function Page() {
+  return <Home />;
 }

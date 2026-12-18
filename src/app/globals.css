@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* Interfaz del editor (la carta impresa redefine tinta y letras en pageVars, Editor.tsx).
+/* Interfaz del editor.
    Los nombres vienen de la paleta amalfitana; los valores ahora son los de la app:
    mare = acento azul, laguna = gris azulado de bordes y fondos, sabbia = ámbar de los avisos,
    surface = fondo de paneles y barras (bg-white queda para el papel de la carta, que es blanco en los dos temas) */

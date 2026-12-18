@@ -28,7 +28,6 @@ import { LANG_KEY, loadLang, makeTr, type Tr } from "./i18n";
 import { ImageSearch } from "./ImageSearch";
 import { MAX_PAGES, readPdf, type PdfError } from "./pdfLoad";
 import { okLink, pullLinks, pushLinks } from "./menuLink";
-import { convertToMenu } from "./menuConvert";
 import { formatPrice } from "../price";
 import { FreeSvg } from "./FreeSvg";
 import "./RichTextNode";
@@ -453,7 +452,6 @@ export default function CanvasEditor() {
   }, [lang]);
   // Plantilla con IA: se pide al servidor una especificación y se coloca como página nueva; si la IA no responde, plantilla estándar
   const [aiPrompt, setAiPrompt] = useState("");
-  const [aiUseMenu, setAiUseMenu] = useState(true);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiMsg, setAiMsg] = useState("");
   const createTemplate = async () => {
@@ -471,7 +469,7 @@ export default function CanvasEditor() {
         const r = await fetch("/api/template", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt: q, lang, context: aiUseMenu && menu ? { name: menu.name, sections: menu.sections.map((x) => x.title) } : undefined }),
+          body: JSON.stringify({ prompt: q, lang, context: menu ? { name: menu.name, sections: menu.sections.map((x) => x.title) } : undefined }),
         });
         const d = await r.json().catch(() => ({}));
         if (r.ok && d.spec) spec = parseSpec(d.spec);
@@ -497,7 +495,7 @@ export default function CanvasEditor() {
   const [bgGrad, setBgGrad] = useState<Grad | undefined>(init.bgGrad); // y su degradado, si lo hay
   const [docId, setDocId] = useState(init.docId);
   const [projTitle, setProjTitle] = useState(init.title);
-  const [menuFree, setMenuFree] = useState(() => menuFreeOf(readMenuRaw())); // diseño que guarda la carta del editor normal
+  const [hasMenu, setHasMenu] = useState(() => !!readSavedMenu()); // carta del editor anterior que aún se puede importar
   // Si el papel elegido no admite esas copias (p. ej. 4 × A3), se vuelve a 1
   const copies: Copies = sheetFor(paper, wanted) ? wanted : 1;
   const sheet = sheetFor(paper, copies)!;
@@ -638,7 +636,7 @@ export default function CanvasEditor() {
         const pages = pullLinks(h.pages, readMenuRaw(), formatPrice);
         return pages === h.pages ? h : { ...h, pages };
       });
-      setMenuFree(menuFreeOf(readMenuRaw()));
+      setHasMenu(!!readSavedMenu());
       try {
         setDark(localStorage.getItem(THEME_KEY) === "dark");
       } catch {}
@@ -1332,10 +1330,32 @@ export default function CanvasEditor() {
     goPage(0);
     setArchiveMsg(lang === "es" ? `Abierto «${d.name}».` : `Aperto «${d.name}».`);
   };
+  // Rehace el lienzo a partir de la carta del editor anterior (en el papel dado); Annulla lo deshace
+  const importMenu = (p: Paper = paper, fresh = false) =>
+    run(async () => {
+      setImportMsg("");
+      const menu = readSavedMenu();
+      if (!menu) return setImportMsg(tr("Nessun menù da importare."));
+      const pages = await menuToPages(menu, p, tr("Tavolo n.:"));
+      setPages(() => pages);
+      if ((fresh || !projTitle.trim()) && menu.name.trim()) setProjTitle(menu.name.trim().slice(0, 80)); // sin título: el nombre del local
+      // Documento nuevo, enlazado a la carta: el editor normal dibujará este diseño
+      const id = uid();
+      const free: FreeDoc = fresh ? { docId: id, paper: p, pages, bg: PAPER_WHITE, at: Date.now() } : { docId: id, paper: p, pages, bg, bgGrad, at: Date.now() };
+      try {
+        localStorage.setItem(MENU_KEY, JSON.stringify({ ...(readMenuRaw() ?? {}), free }));
+      } catch {}
+      setDocId(id);
+      setTables(menu.tableNumbers.map(String).slice(0, 4));
+      goPage(pages.length - 1); // la página del menú; la copertina es la anterior
+      setImportMsg(pages.length > 1 ? tr("Menù importato, con la copertina.") : tr("Menù importato."));
+    });
   // Desde la página principal: /canvas?new empieza un proyecto en blanco. Lo que había en curso se guarda antes en el archivo
   // (con el nombre de su texto más grande) para no perderlo, salvo que esté vacío o ya esté guardado tal cual
   useEffect(() => {
-    if (!new URLSearchParams(location.search).has("new")) return;
+    const q = new URLSearchParams(location.search);
+    if (!q.has("new")) return;
+    const andImport = q.has("import"); // un menú del editor anterior, que la página principal dejó como carta
     history.replaceState(null, "", location.pathname); // fuera de la URL ya: así un recargo no vuelve a vaciarlo
     const blank = hist.pages.length === 1 && hist.pages[0].every((e) => e.type === "text" && e.text === "Menù");
     const start = (saved: boolean) => {
@@ -1349,6 +1369,7 @@ export default function CanvasEditor() {
       setProjTitle("");
       goPage(0);
       setArchiveMsg(saved ? tr("Il design precedente è nell'archivio.") : tr("Nuovo progetto in bianco."));
+      if (andImport) importMenu("A4", true);
     };
     if (blank) return start(false);
     (async () => {
@@ -1391,65 +1412,6 @@ export default function CanvasEditor() {
     await refreshSaved();
   };
 
-  // Rehace el lienzo a partir de la carta del editor principal; Annulla lo deshace
-  // «Convertir en carta»: los textos de esta página pasan a ser la carta del editor normal y quedan enlazados a ella
-  const convertPage = async () => {
-    const texts = els.flatMap((e) => (e.type === "text" && e.visible && !e.table ? [{ id: e.id, text: e.text, x: e.x, y: e.y, width: e.width, fontSize: e.fontSize, italic: e.italic }] : []));
-    const { menu, links } = convertToMenu(texts, h);
-    const dishes = menu.sections.reduce((a, x) => a + x.items.length, 0);
-    if (!menu.name && !dishes) {
-      setImportMsg(tr("In questa pagina non ci sono testi da convertire."));
-      return;
-    }
-    if (!(await askConfirm({ message: tr("Il menù dell'editor semplice (nome, sezioni e piatti) verrà sostituito da questa pagina. Continuare?"), danger: true }))) return;
-    try {
-      const free: FreeDoc = { docId, paper, pages: hist.pages, bg, bgGrad, at: Date.now() }; // el guardado lo pone al día con los enlaces
-      localStorage.setItem(MENU_KEY, JSON.stringify({ ...(readMenuRaw() ?? {}), ...menu, free }));
-      setMenuFree(free);
-    } catch {
-      setImportMsg(tr("Non c'è spazio per salvare il menù."));
-      return;
-    }
-    // Los precios se escriben como en el editor normal («12,50 €»): así los dos muestran lo mismo
-    setEls((a) => a.map((e) => {
-      const l = e.type === "text" ? links.get(e.id) : undefined;
-      if (!l || e.type !== "text") return e.type === "text" && e.link ? { ...e, link: undefined } : e;
-      const v = l.f === "price" ? formatPrice(e.text) : e.text.trim();
-      return { ...e, text: v, link: { ...l, v } };
-    }));
-    setImportMsg(`${tr("Fatto")}: ${menu.sections.length} ${tr("sezioni")}, ${dishes} ${tr("piatti")}. ${tr("Aprilo nell'editor semplice con «Menù».")}`);
-  };
-  // La carta del editor normal dibuja otro documento del lienzo: abrirlo aquí (sustituye el actual)
-  const otherDoc = menuFree && menuFree.docId !== docId ? menuFree : null;
-  const openMenuDesign = async () => {
-    if (!otherDoc || !(await askConfirm({ message: tr("Aprire il design del menù dell'editor semplice? Il lavoro attuale verrà sostituito (salvalo prima nell'archivio se ti serve)."), confirmLabel: tr("Apri"), danger: true }))) return;
-    setPaper(otherDoc.paper);
-    setBg(okBg(otherDoc.bg));
-    setBgGrad(okGrad(otherDoc.bgGrad));
-    setPages(() => pullLinks(cleanPages(otherDoc.pages), readMenuRaw(), formatPrice));
-    setDocId(otherDoc.docId);
-    goPage(0);
-  };
-  const importMenu = () =>
-    run(async () => {
-      setImportMsg("");
-      const menu = readSavedMenu();
-      if (!menu) return setImportMsg(tr("Nessun menù trovato: crealo prima nell'editor semplice."));
-      const pages = await menuToPages(menu, paper, tr("Tavolo n.:"));
-      setPages(() => pages);
-      if (!projTitle.trim() && menu.name.trim()) setProjTitle(menu.name.trim().slice(0, 80)); // sin título: el nombre del local
-      // Documento nuevo, enlazado a la carta: el editor normal dibujará este diseño
-      const id = uid();
-      const free: FreeDoc = { docId: id, paper, pages, bg, bgGrad, at: Date.now() };
-      try {
-        localStorage.setItem(MENU_KEY, JSON.stringify({ ...(readMenuRaw() ?? {}), free }));
-      } catch {}
-      setDocId(id);
-      setMenuFree(free);
-      setTables(menu.tableNumbers.map(String).slice(0, 4));
-      goPage(pages.length - 1); // la página del menú; la copertina es la anterior
-      setImportMsg(pages.length > 1 ? tr("Menù importato, con la copertina.") : tr("Menù importato."));
-    });
   // PDF ya hecho → páginas nuevas con fondo fiel y textos editables. Si el documento está vacío, lo sustituye y toma su papel.
   const [pdfBusy, setPdfBusy] = useState(false);
   const importPdf = (file: File | undefined) => {
@@ -1829,9 +1791,9 @@ export default function CanvasEditor() {
           {cur.link && (
             <div className="flex items-center gap-2 rounded-lg bg-laguna/25 px-3 py-2 text-xs">
               <span className="min-w-0 flex-1">
-                {tr("Collegato all'editor semplice")}: <b>{linkLabel(cur.link, tr)}</b>
+                {tr("Collegato al menù importato")}: <b>{linkLabel(cur.link, tr)}</b>
               </span>
-              <button type="button" className={`glow glow-soft rounded-md px-2 py-1 font-semibold hover:bg-laguna/40 ${focus}`} title={tr("Il testo non si aggiornerà più con l'editor semplice")} onClick={() => patch(cur.id, { link: undefined })}>{tr("Scollega")}</button>
+              <button type="button" className={`glow glow-soft rounded-md px-2 py-1 font-semibold hover:bg-laguna/40 ${focus}`} title={tr("Il testo non si aggiornerà più con il menù importato")} onClick={() => patch(cur.id, { link: undefined })}>{tr("Scollega")}</button>
             </div>
           )}
           <Switch checked={!!cur.table} onChange={(v) => patch(cur.id, { table: v })}>{tr("Numero di tavolo (diverso per ogni copia)")}</Switch>
@@ -2076,7 +2038,6 @@ export default function CanvasEditor() {
           </span>
           <p className="mt-1 text-right text-xs text-ink/60 tabular-nums">{aiPrompt.length}/500</p>
         </div>
-        <Switch checked={aiUseMenu} onChange={setAiUseMenu}>{tr("Usa il nome e le sezioni del mio menù")}</Switch>
         <button type="button" className={`${primary} w-full`} disabled={aiBusy} onClick={() => createTemplate()}>
           <Icon d={ICONS.sparkles} className="size-[18px]" />
           {aiBusy ? tr("Sto creando…") : tr("Crea modello")}
@@ -2292,14 +2253,10 @@ export default function CanvasEditor() {
     ) },
     { id: "archive", label: tr("File"), hint: tr("Importa, esporta e salva i design"), icon: ICONS.archive, body: (
       <>
-          <button className={`${primary} w-full`} disabled={busy} onClick={importMenu}>
+          {hasMenu && <button className={`${primary} w-full`} disabled={busy} onClick={() => importMenu()}>
             <Icon d={ICONS.edit} className="size-[18px]" />
             {tr("Importa il menù attuale")}
-          </button>
-          <button type="button" className={`${secondary} w-full justify-center`} disabled={busy} title={tr("Trasforma i testi di questa pagina nel menù dell'editor semplice")} onClick={convertPage}>
-            <Icon d={ICONS.pages} className="size-[18px]" />
-            {tr("Converti in menù")}
-          </button>
+          </button>}
           <label className={`${secondary} w-full justify-center has-[:disabled]:pointer-events-none has-[:disabled]:opacity-40`}>
             <input type="file" accept="application/pdf" className="sr-only" disabled={busy} onChange={(e) => { importPdf(e.target.files?.[0]); e.target.value = ""; }} />
             <Icon d={ICONS.pages} className="size-[18px]" />
@@ -2461,14 +2418,6 @@ export default function CanvasEditor() {
                 <button key={i} role="tab" aria-selected={i === page} className={`glow glow-soft grid size-9 place-items-center rounded-full text-sm font-semibold shadow-[0_8px_24px_-8px_rgb(14_26_43/0.45)] ring-1 ring-laguna/60 lift ${focus} ${i === page ? "bg-brand text-white" : "bg-surface"}`} onClick={() => goPage(i)}>{i + 1}</button>
               ))}
             </div>
-        )}
-        {otherDoc && !tool && (
-          <div className="pointer-events-none sticky top-3 z-30 flex h-0 items-start justify-center">
-            <div role="status" className="pointer-events-auto flex items-center gap-3 rounded-full bg-ink py-1.5 pr-1.5 pl-4 text-xs font-semibold text-surface shadow-lg">
-              {tr("Il menù dell'editor semplice ha un altro design")}
-              <button type="button" className={`glow glow-soft rounded-full bg-surface px-3 py-1 text-ink ${focus}`} onClick={openMenuDesign}>{tr("Aprilo")}</button>
-            </div>
-          </div>
         )}
         {tool && (
           <div className="pointer-events-none sticky top-3 z-30 flex h-0 justify-center">

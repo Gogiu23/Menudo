@@ -1,4 +1,4 @@
-/* Estilo del editor libre: réplica de las piezas de Editor.tsx (Icon, ICONS, botones, Group, Brand) para que /canvas
+/* Estilo del editor libre: réplica de las piezas de Home.tsx (Icon, ICONS, botones, Group, Brand) para que /canvas
    se vea igual que el resto de la página. Se duplican aquí, y no se importan del editor, para no arrastrar todo su
    código a esta ruta ni tocar un archivo que cambia a menudo: si cambia el estilo del editor, cambia aquí también. */
 
@@ -98,7 +98,7 @@ export function Brand() {
   );
 }
 
-// Sección plegable del panel, como las de Editor.tsx en pantallas estrechas
+// Sección plegable del panel, plegable en pantallas estrechas
 export function Group({ title, icon, open, children }: { title: string; icon: string; open?: boolean; children: React.ReactNode }) {
   return (
     <details className="group border-b border-laguna/50" open={open}>

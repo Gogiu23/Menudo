@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import CanvasEditor from "./CanvasEditor";
 
-// La misma sesión que usa el editor principal (SESSION_KEY en Editor.tsx): sin ella no se abre el editor libre
+// La misma sesión que usa el editor principal (SESSION_KEY en Home.tsx): sin ella no se abre el editor libre
 const SESSION_KEY = "menudo:session";
 
 export default function Gate() {
