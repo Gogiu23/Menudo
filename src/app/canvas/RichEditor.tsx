@@ -3,9 +3,11 @@
 // una parte para darle formato solo a ella. Es un contentEditable de solo texto: cada tramo es un <span> que lleva en
 // data-m su estilo propio; al escribir, lo nuevo queda dentro del tramo en que cae y se lee de vuelta del DOM.
 // No lo controla React (se perdería el cursor): el contenido se pinta al abrir y cada vez que cambia `version`.
-import { useEffect, useLayoutEffect, useRef } from "react";
+// Formato con el cursor sin selección (pend): lo escrito a continuación lo lleva. Se pone en el cursor un tramo «pendiente»
+// con ese estilo y un carácter invisible (ZW) para que el cursor ya tenga su tamaño; ZW no cuenta como texto.
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from "react";
 import { FONTS, type El, type MarkStyle } from "./model";
-import { baseOf, compress, MARK_KEYS, runsOf } from "./richText";
+import { baseOf, compress, MARK_KEYS, runsOf, styleAt, type RunStyle } from "./richText";
 
 type TextEl = Extract<El, { type: "text" }>;
 export type Sel = { a: number; b: number };
@@ -15,6 +17,19 @@ const css = (key: string) => {
   return f ? `var(${f.cssVar}), ${f.fallback}` : undefined;
 };
 const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const ZW = "\u200b";
+const vis = (t: string) => t.split(ZW).join("");
+
+// Lo propio de un tramo (lo que cambia respecto a la caja) y su estilo CSS
+function spanStyle(r: RunStyle, base: MarkStyle, zoom: number) {
+  const own: MarkStyle = {};
+  for (const k of MARK_KEYS) if (r[k] !== base[k] && !(k === "fill" && !r.ownFill)) (own as Record<string, unknown>)[k] = r[k];
+  const css1 = [
+    `font-family:${css(r.fontFamily)}`, `font-size:${r.fontSize * zoom}px`, `font-weight:${r.bold ? 700 : 400}`,
+    `font-style:${r.italic ? "italic" : "normal"}`, `text-decoration:${r.underline ? "underline" : "none"}`, r.ownFill ? `color:${r.fill}` : "",
+  ].filter(Boolean).join(";");
+  return { own, css: css1 };
+}
 
 // Piezas que cuentan como caracteres: los nodos de texto y los <br> (salvo el último, que el navegador pone para que se
 // vea el renglón vacío del final)
@@ -31,7 +46,14 @@ function atoms(root: HTMLElement) {
   if (out.length && out[out.length - 1].nodeName === "BR") out.pop();
   return out;
 }
-const len = (n: Text | HTMLBRElement) => (n.nodeType === Node.TEXT_NODE ? (n as Text).length : 1);
+const len = (n: Text | HTMLBRElement) => (n.nodeType === Node.TEXT_NODE ? vis((n as Text).data).length : 1);
+// Posición dentro de un nodo de texto: del DOM al texto (sin ZW) y al revés
+const visOff = (t: Text, off: number) => vis(t.data.slice(0, off)).length;
+const domOff = (t: Text, n: number) => {
+  let i = 0;
+  for (let seen = 0; i < t.data.length && seen < n; i++) if (t.data[i] !== ZW) seen++;
+  return i;
+};
 
 function offsetOf(root: HTMLElement, node: Node, off: number) {
   const r = document.createRange();
@@ -39,7 +61,7 @@ function offsetOf(root: HTMLElement, node: Node, off: number) {
   r.setEnd(node, off);
   let n = 0;
   for (const a of atoms(root)) {
-    if (a === node) return n + off;
+    if (a === node) return n + (a.nodeType === Node.TEXT_NODE ? visOff(a as Text, off) : off);
     const p = a.parentNode!;
     const endIn = a.nodeType === Node.TEXT_NODE ? r.comparePoint(a, len(a)) : r.comparePoint(p, Array.prototype.indexOf.call(p.childNodes, a) + 1);
     if (endIn !== 0) break;
@@ -51,7 +73,7 @@ function locate(root: HTMLElement, n: number): [Node, number] {
   let acc = 0;
   for (const a of atoms(root)) {
     if (a.nodeType === Node.TEXT_NODE) {
-      if (n <= acc + len(a)) return [a, n - acc];
+      if (n <= acc + len(a)) return [a, domOff(a as Text, n - acc)];
     } else if (n <= acc) return [a.parentNode!, Array.prototype.indexOf.call(a.parentNode!.childNodes, a)];
     acc += len(a);
   }
@@ -71,7 +93,7 @@ function read(root: HTMLElement, el: TextEl) {
   let text = "";
   const chars: MarkStyle[] = [];
   for (const a of atoms(root)) {
-    const t = a.nodeType === Node.TEXT_NODE ? (a as Text).data : "\n";
+    const t = a.nodeType === Node.TEXT_NODE ? vis((a as Text).data) : "\n";
     const span = (a.parentNode as Element).closest?.("[data-m]");
     const m = span ? (JSON.parse(span.getAttribute("data-m") || "{}") as MarkStyle) : {};
     text += t;
@@ -80,8 +102,27 @@ function read(root: HTMLElement, el: TextEl) {
   return { text, marks: compress(chars, baseOf(el)) };
 }
 
-export function RichEditor({ el, zoom, version, sel, selectAll, label, onChange, onSel, onDone, onKey }: {
+// El cursor, dentro del tramo pendiente (tras el ZW); sin él, solo el foco
+function caretInto(root: HTMLElement) {
+  root.focus({ preventScroll: true });
+  const sp = root.querySelector("[data-pend]");
+  const s = window.getSelection();
+  if (!sp?.firstChild || !s) return;
+  const r = document.createRange();
+  r.setStart(sp.firstChild, Math.min(1, sp.firstChild.textContent!.length));
+  s.removeAllRanges();
+  s.addRange(r);
+}
+
+export type RichHandle = {
+  // Formato para lo que se escriba en el cursor (p puede depender del estilo que hay ahí, para los interruptores B/I/U)
+  pend: (p: MarkStyle | ((cur: RunStyle) => MarkStyle)) => void;
+};
+
+export function RichEditor({ ref: handle, el, zoom, version, sel, selectAll, label, onChange, onSel, onPend, onDone, onKey }: {
+  ref?: Ref<RichHandle>;
   el: TextEl; zoom: number; version: number; sel: Sel | null; selectAll: () => boolean; label: string;
+  onPend?: (s: RunStyle | null) => void; // estilo pendiente en el cursor (null: ninguno)
   onChange: (p: { text: string; marks: TextEl["marks"] }) => void;
   onSel: (s: Sel) => void;
   onDone: () => void;
@@ -89,21 +130,103 @@ export function RichEditor({ el, zoom, version, sel, selectAll, label, onChange,
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const elRef = useRef(el);
+  const zoomRef = useRef(zoom);
+  const lastSel = useRef<Sel | null>(null);
   useEffect(() => {
     elRef.current = el;
+    zoomRef.current = zoom;
   });
+  const pending = () => ref.current?.querySelector<HTMLElement>("[data-pend]") ?? null;
+  // Fuera el tramo pendiente si no se ha escrito nada en él; si sí, queda como uno más (sin el ZW)
+  const settle = (keepCaret: boolean) => {
+    const root = ref.current;
+    const sp = pending();
+    if (!root || !sp) return;
+    const at = keepCaret ? current(root) : null;
+    if (vis(sp.textContent ?? "")) {
+      sp.removeAttribute("data-pend");
+      sp.removeAttribute("data-full");
+      for (const n of Array.from(sp.childNodes)) if (n.nodeType === Node.TEXT_NODE) (n as Text).data = vis((n as Text).data);
+    } else sp.remove();
+    if (at) {
+      const r = document.createRange();
+      r.setStart(...locate(root, at.a));
+      r.setEnd(...locate(root, at.b));
+      const s = window.getSelection()!;
+      s.removeAllRanges();
+      s.addRange(r);
+    }
+    onPend?.(null);
+  };
+  const caretToPending = () => ref.current && caretInto(ref.current);
+  // Intro en un campo de la barra (el tamaño): de vuelta a escribir, con el formato elegido
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const t = e.target as Element;
+      if (e.key !== "Enter" || t.tagName !== "INPUT" || !t.closest("[data-text-bar]")) return;
+      e.preventDefault();
+      if (ref.current) caretInto(ref.current);
+    };
+    document.addEventListener("keydown", key, true);
+    return () => document.removeEventListener("keydown", key, true);
+  }, []);
+  const settleRef = useRef(settle);
+  useEffect(() => {
+    settleRef.current = settle;
+  });
+  useImperativeHandle(handle, () => ({
+    pend: (p) => {
+      const root = ref.current;
+      const s = window.getSelection();
+      if (!root || !s) return;
+      // Si se está escribiendo en la barra (el tamaño), el foco se queda allí: el cursor vuelve con Intro o al volver a la caja
+      const inBar = document.activeElement !== root && !!document.activeElement?.closest("[data-text-bar]") && document.activeElement?.tagName === "INPUT";
+      const live = current(root);
+      const at = live ?? lastSel.current;
+      if (!at) return;
+      const r = document.createRange();
+      if (live) r.setStart(s.getRangeAt(0).startContainer, s.getRangeAt(0).startOffset);
+      else r.setStart(...locate(root, at.a));
+      const e = elRef.current;
+      const base = baseOf(e);
+      let sp = pending();
+      const cur: RunStyle = sp ? JSON.parse(sp.dataset.full!) : styleAt(e, Math.max(0, at.a - 1));
+      const ask = typeof p === "function" ? p(cur) : p;
+      const next: RunStyle = { ...cur };
+      for (const k of MARK_KEYS) if (ask[k] !== undefined) (next as Record<string, unknown>)[k] = ask[k];
+      if (ask.fill !== undefined) next.ownFill = true;
+      const st = spanStyle(next, base, zoomRef.current);
+      if (!sp) {
+        // El tramo nuevo va al nivel de los demás: si el cursor está dentro de uno, se parte en dos
+        sp = document.createElement("span");
+        sp.dataset.pend = "";
+        sp.textContent = ZW;
+        const host = (r.startContainer.nodeType === Node.TEXT_NODE ? r.startContainer.parentElement : (r.startContainer as Element))?.closest("[data-m]");
+        if (host && root.contains(host) && host !== root) {
+          const tail = document.createRange();
+          tail.setStart(r.startContainer, r.startOffset);
+          tail.setEnd(host, host.childNodes.length);
+          const rest = host.cloneNode(false) as HTMLElement;
+          rest.append(tail.extractContents());
+          if (vis(rest.textContent ?? "")) host.after(sp, rest);
+          else host.after(sp);
+        } else r.insertNode(sp);
+      }
+      sp.setAttribute("data-m", JSON.stringify(st.own));
+      sp.setAttribute("style", st.css);
+      sp.dataset.full = JSON.stringify(next);
+      if (!inBar) caretToPending();
+      onPend?.(next);
+    },
+  }));
   // Pinta el contenido y vuelve a poner la selección (al abrir: todo seleccionado si es nuevo, si no el cursor al final)
   useLayoutEffect(() => {
     const root = ref.current!;
     const runs = runsOf(el);
     const base = baseOf(el);
+    onPend?.(null);
     root.innerHTML = runs.map((r) => {
-      const own: MarkStyle = {};
-      for (const k of MARK_KEYS) if (r[k] !== base[k] && !(k === "fill" && !r.ownFill)) (own as Record<string, unknown>)[k] = r[k];
-      const st = [
-        `font-family:${css(r.fontFamily)}`, `font-size:${r.fontSize * zoom}px`, `font-weight:${r.bold ? 700 : 400}`,
-        `font-style:${r.italic ? "italic" : "normal"}`, `text-decoration:${r.underline ? "underline" : "none"}`, r.ownFill ? `color:${r.fill}` : "",
-      ].filter(Boolean).join(";");
+      const { own, css: st } = spanStyle(r, base, zoom);
       return `<span data-m='${esc(JSON.stringify(own)).replace(/'/g, "&#39;")}' style="${st}">${esc(r.t)}</span>`;
     }).join("") + (el.text.endsWith("\n") || !el.text ? "<br>" : "");
     root.focus({ preventScroll: true });
@@ -122,8 +245,15 @@ export function RichEditor({ el, zoom, version, sel, selectAll, label, onChange,
   // La selección dentro de la caja, para que la barra de texto sepa a qué parte dar formato
   useEffect(() => {
     const onChangeSel = () => {
-      const s = ref.current && current(ref.current);
-      if (s) onSel(s);
+      const root = ref.current;
+      const s = root && current(root);
+      if (!s) return; // fuera (p. ej. en la lista de letras): el formato pendiente se mantiene
+      lastSel.current = s;
+      // El cursor se va del tramo pendiente: deja de estarlo
+      const sp = pending();
+      const sel = window.getSelection()!;
+      if (sp && !(sel.isCollapsed && sp.contains(sel.anchorNode))) settleRef.current(false);
+      onSel(s);
     };
     document.addEventListener("selectionchange", onChangeSel);
     return () => document.removeEventListener("selectionchange", onChangeSel);
@@ -141,7 +271,10 @@ export function RichEditor({ el, zoom, version, sel, selectAll, label, onChange,
   return (
     <div
       ref={ref} role="textbox" aria-multiline aria-label={label} contentEditable="plaintext-only" suppressContentEditableWarning spellCheck={false}
-      onInput={() => onChange(read(ref.current!, elRef.current))}
+      onInput={() => {
+        if (pending() && vis(pending()!.textContent ?? "")) settle(true); // ya se ha escrito con el formato pendiente
+        onChange(read(ref.current!, elRef.current));
+      }}
       onBlur={(e) => {
         const to = e.relatedTarget as Element | null;
         if (to && !to.closest("[data-text-bar], [data-font-pop]")) onDone(); // con el tabulador, a otro sitio

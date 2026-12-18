@@ -31,8 +31,8 @@ import { okLink, pullLinks, pushLinks } from "./menuLink";
 import { formatPrice } from "../price";
 import { FreeSvg } from "./FreeSvg";
 import "./RichTextNode";
-import { RichEditor, type Sel } from "./RichEditor";
-import { applyMark, hasMarks, MARK_KEYS, runsOf, scaleMarks, stripMarks, styleAt } from "./richText";
+import { RichEditor, type RichHandle, type Sel } from "./RichEditor";
+import { applyMark, hasMarks, MARK_KEYS, runsOf, scaleMarks, stripMarks, styleAt, type RunStyle } from "./richText";
 // Texto con fragmentos de otro estilo (RichTextNode.ts): un Konva.Text con el atributo `runs`
 const RichTextC = "RichText" as unknown as React.ComponentType<React.ComponentProps<typeof Text> & { runs?: unknown; fontsTick?: number }>;
 
@@ -669,6 +669,8 @@ export default function CanvasEditor() {
   // Mientras se escribe: la parte seleccionada (caracteres [a, b)) y cuántas veces se ha repintado la caja tras dar formato
   const [edSel, setEdSel] = useState<Sel | null>(null);
   const [edVer, setEdVer] = useState({ id: "", n: 0 });
+  const [edPend, setEdPend] = useState<RunStyle | null>(null); // formato elegido en el cursor para lo que se escriba
+  const richRef = useRef<RichHandle>(null);
   const [panel, setPanel] = useState("text"); // sección abierta junto al carril de iconos (escritorio); "" = ninguna
   const [tab, setTab] = useState<"canvas" | "tools">("canvas"); // solo en móvil; en escritorio se ven las dos
   const [multi, setMulti] = useState(false); // modo táctil: tocar suma elementos a la selección
@@ -1697,10 +1699,19 @@ export default function CanvasEditor() {
   // Escribiendo con una parte del texto seleccionada (no todo): el formato es solo para esa parte, y la barra muestra el suyo
   const edEl = editing ? mTexts.find((x) => x.id === editing) : undefined;
   const part = edEl && edSel && edSel.b > edSel.a && !(edSel.a === 0 && edSel.b >= edEl.text.length) ? edSel : null;
-  const tx = tx0 && part && edEl ? { ...edEl, ...styleAt(edEl, part.a) } : tx0;
+  // Con el cursor (sin selección) dentro del texto: lo que se escriba ahí; la barra muestra el formato de ese punto
+  // (el del carácter anterior, como el cursor) o el que se acaba de elegir para escribir
+  const caret = edEl && edSel && edSel.a === edSel.b && edEl.text.length > 0 ? edSel.a : null;
+  const tx = tx0 && edEl && part ? { ...edEl, ...styleAt(edEl, part.a) } : tx0 && edEl && caret !== null ? { ...edEl, ...(edPend ?? styleAt(edEl, Math.max(0, caret - 1))) } : tx0;
   const styleText = (p: Partial<TextEl>, at = part) => {
     if (edEl && at) patch(edEl.id, { marks: applyMark(edEl, at.a, at.b, p) }, false);
-    else putSel(isText, p);
+    else if (caret !== null && richRef.current) {
+      const own = Object.fromEntries(MARK_KEYS.flatMap((k) => (p[k] !== undefined ? [[k, p[k]]] : [])));
+      if (Object.keys(own).length) richRef.current.pend(own);
+      const rest = Object.fromEntries(Object.entries(p).filter(([k]) => !(MARK_KEYS as readonly string[]).includes(k)));
+      if (Object.keys(rest).length) putSel(isText, rest); // alineación, interlineado…: de toda la caja
+      return;
+    } else putSel(isText, p);
     if (edEl) setEdVer((v) => ({ id: edEl.id, n: (v.id === edEl.id ? v.n : 0) + 1 })); // la caja se repinta con el nuevo formato
   };
   const barBtn = `glow grid size-9 shrink-0 place-items-center rounded-lg text-ink/80 hover:bg-laguna/30 ${focus}`;
@@ -2547,7 +2558,7 @@ export default function CanvasEditor() {
           </Stage>
           {editEl && (
             <RichEditor
-              key={editEl.id} el={editEl} zoom={zoom} label={tr("Testo")}
+              ref={richRef} key={editEl.id} el={editEl} zoom={zoom} label={tr("Testo")} onPend={setEdPend}
               version={edVer.id === editEl.id ? edVer.n : 0} sel={edSel} selectAll={() => freshText.current === editEl.id}
               onSel={setEdSel}
               onChange={(p) => patch(editEl.id, p)}
@@ -2556,6 +2567,11 @@ export default function CanvasEditor() {
                 const k = (e.ctrlKey || e.metaKey) && !e.altKey ? e.key.toLowerCase() : "";
                 if (k !== "b" && k !== "i" && k !== "u") return false;
                 const at = s.b > s.a && !(s.a === 0 && s.b >= editEl.text.length) ? s : null;
+                if (s.a === s.b && editEl.text.length && richRef.current) {
+                  // Sin selección: para lo que se escriba a continuación
+                  richRef.current.pend((c) => (k === "b" ? { bold: !c.bold } : k === "i" ? { italic: !c.italic } : { underline: !c.underline }));
+                  return true;
+                }
                 const cur = at ? styleAt(editEl, at.a) : { bold: editEl.bold, italic: editEl.italic, underline: !!editEl.underline };
                 setEdSel(s);
                 styleText(k === "b" ? { bold: !cur.bold } : k === "i" ? { italic: !cur.italic } : { underline: !cur.underline }, at);
@@ -2565,6 +2581,7 @@ export default function CanvasEditor() {
                 if (!editEl.text.trim()) { setEls((a) => a.filter((x) => x.id !== editEl.id)); setSels([]); } // un testo vuoto non resta sulla carta
                 freshText.current = null;
                 setEdSel(null);
+                setEdPend(null);
                 setEditing(null);
               }}
             />
