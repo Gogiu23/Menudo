@@ -81,6 +81,23 @@ export const DECO_CATEGORIES: DecoCategory[] = [
     }),
     d("frame-ticket", 400, 240, (c) => `<path d="M20 20 H380 V95 A25 25 0 0 0 380 145 V220 H20 V145 A25 25 0 0 0 20 95 Z" ${st(c, 6)}/><line x1="300" y1="30" x2="300" y2="210" ${st(c, 3, 'stroke-dasharray="8 10"')}/>`),
     d("frame-oval", 300, 400, (c, a) => `<ellipse cx="150" cy="200" rx="135" ry="185" ${st(c, 6)}/><ellipse cx="150" cy="200" rx="120" ry="170" ${st(a, 2)}/>`),
+    d("frame-scallop", 300, 400, (c) => {
+      let p = "M30 30";
+      for (let x = 30; x < 270; x += 30) p += ` Q${x + 15} 8 ${x + 30} 30`;
+      for (let y = 30; y < 370; y += 34) p += ` Q292 ${y + 17} 270 ${y + 34}`;
+      for (let x = 270; x > 30; x -= 30) p += ` Q${x - 15} 392 ${x - 30} 370`;
+      for (let y = 370; y > 30; y -= 34) p += ` Q8 ${y - 17} 30 ${y - 34}`;
+      return `<path d="${p}Z" ${st(c, 5)}/>`;
+    }),
+    d("frame-circle-double", 400, 400, (c, a) => `<circle cx="200" cy="200" r="185" ${st(c, 7)}/><circle cx="200" cy="200" r="165" ${st(a, 3)}/><circle cx="200" cy="200" r="152" ${st(c, 1.5, 'stroke-dasharray="2 8"')}/>`),
+    d("frame-hexagon", 400, 400, (c, a) => `<polygon points="200,15 360,107 360,293 200,385 40,293 40,107" ${st(c, 7)}/><polygon points="200,40 338,120 338,280 200,360 62,280 62,120" ${st(a, 2.5)}/>`),
+    d("frame-braces", 400, 300, (c) => `<path d="M90 20 C50 20 60 60 60 110 C60 140 40 150 20 150 C40 150 60 160 60 190 C60 240 50 280 90 280" ${st(c, 7)}/><path d="M310 20 C350 20 340 60 340 110 C340 140 360 150 380 150 C360 150 340 160 340 190 C340 240 350 280 310 280" ${st(c, 7)}/>`),
+    d("frame-deco", 300, 400, (c, a) => {
+      const k = (x: number, y: number, sx: number, sy: number) => `<path d="M${x} ${y + 70 * sy} V${y + 30 * sy} H${x + 15 * sx} V${y + 15 * sy} H${x + 30 * sx} V${y} H${x + 70 * sx}" ${st(c, 5)}/><path d="M${x + 26 * sx} ${y + 26 * sy} L${x + 40 * sx} ${y + 40 * sy}" ${st(a, 4)}/>`;
+      return `<rect x="40" y="40" width="220" height="320" ${st(a, 2)}/>` + k(15, 15, 1, 1) + k(285, 15, -1, 1) + k(15, 385, 1, -1) + k(285, 385, -1, -1);
+    }),
+    d("frame-polaroid", 300, 360, (c, a) => `<rect x="10" y="10" width="280" height="340" rx="6" fill="${c}"/><rect x="30" y="30" width="240" height="240" rx="3" fill="${a}" opacity="0.35"/><rect x="30" y="30" width="240" height="240" rx="3" ${st("#ffffff", 3)}/>`),
+    d("frame-stitch", 300, 400, (c, a) => `<rect x="12" y="12" width="276" height="376" rx="18" fill="${c}" opacity="0.15"/><rect x="12" y="12" width="276" height="376" rx="18" ${st(c, 4)}/><rect x="28" y="28" width="244" height="344" rx="10" ${st(a, 3, 'stroke-dasharray="12 9"')}/>`),
   ] },
   { id: "dividers", it: "Divisori", es: "Separadores", items: [
     d("div-diamond", 600, 60, (c) => `<line x1="10" y1="30" x2="260" y2="30" ${st(c, 4)}/><line x1="340" y1="30" x2="590" y2="30" ${st(c, 4)}/><path d="M300 8 L322 30 L300 52 L278 30Z" fill="${c}"/>`),
@@ -91,6 +108,13 @@ export const DECO_CATEGORIES: DecoCategory[] = [
     d("div-branch", 600, 80, (c) => branch(30, 50, 540, c)),
     d("div-double", 600, 40, (c) => `<line x1="10" y1="12" x2="590" y2="12" ${st(c, 5)}/><line x1="10" y1="28" x2="590" y2="28" ${st(c, 2)}/>`),
     d("div-heart", 600, 60, (c) => `<line x1="10" y1="32" x2="265" y2="32" ${st(c, 3)}/><line x1="335" y1="32" x2="590" y2="32" ${st(c, 3)}/><path d="M300 52 C270 32 272 10 288 10 C296 10 300 18 300 20 C300 18 304 10 312 10 C328 10 330 32 300 52Z" fill="${c}"/>`),
+    d("div-zigzag", 600, 50, (c) => `<path d="M10 25 ${Array.from({ length: 20 }, (_, i) => `L${39 + i * 29} ${i % 2 ? 10 : 40}`).join(" ")}" ${st(c, 4)}/>`),
+    d("div-chevrons", 600, 60, (c, a) => `<line x1="10" y1="30" x2="240" y2="30" ${st(c, 3)}/><line x1="360" y1="30" x2="590" y2="30" ${st(c, 3)}/><path d="M262 14 L278 30 L262 46 M292 14 L308 30 L292 46 M322 14 L338 30 L322 46" ${st(a, 5)}/>`),
+    d("div-dashes", 600, 40, (c) => `<line x1="10" y1="20" x2="590" y2="20" ${st(c, 5, 'stroke-dasharray="26 16"')}/>`),
+    d("div-leaves", 600, 80, (c, a) => `<line x1="10" y1="40" x2="250" y2="40" ${st(c, 3)}/><line x1="350" y1="40" x2="590" y2="40" ${st(c, 3)}/>` + leaf(300, 40, 46, -155, c) + leaf(300, 40, 46, -25, c) + leaf(300, 40, 34, -90, a)),
+    d("div-flower", 600, 80, (c, a) => `<line x1="10" y1="40" x2="262" y2="40" ${st(c, 3)}/><line x1="338" y1="40" x2="590" y2="40" ${st(c, 3)}/>` + flower(300, 40, 22, 6, c, a)),
+    d("div-scroll", 600, 80, (c) => `<line x1="10" y1="40" x2="230" y2="40" ${st(c, 3)}/><line x1="370" y1="40" x2="590" y2="40" ${st(c, 3)}/><path d="M230 40 C250 40 255 18 275 22 C292 26 288 48 272 46 C260 44 264 30 276 32 M370 40 C350 40 345 62 325 58 C308 54 312 32 328 34 C340 36 336 50 324 48" ${st(c, 4)}/><circle cx="300" cy="40" r="6" fill="${c}"/>`),
+    d("div-dots-row", 600, 40, (c, a) => Array.from({ length: 15 }, (_, i) => `<circle cx="${20 + i * 40}" cy="20" r="${i % 2 ? 4 : 7}" fill="${i % 2 ? a : c}"/>`).join("")),
   ] },
   { id: "corners", it: "Angoli", es: "Esquinas", items: [
     d("corner-flourish", 300, 300, (c) => `<path d="M20 280 V60 Q20 20 60 20 H280" ${st(c, 6)}/><path d="M50 230 V90 Q50 50 90 50 H230" ${st(c, 2)}/><path d="M60 60 C110 60 120 110 90 120 C70 126 66 100 82 96" ${st(c, 4)}/>`),
@@ -103,6 +127,14 @@ export const DECO_CATEGORIES: DecoCategory[] = [
       return s;
     }),
     d("corner-flower", 300, 300, (c, a) => `<path d="M10 290 Q40 120 290 10" ${st(c, 3)}/>` + flower(90, 160, 28, 5, c, a) + flower(170, 80, 20, 5, a, c) + leaf(50, 220, 50, -40, c) + leaf(130, 120, 40, -20, a)),
+    d("corner-quarter", 300, 300, (c, a) => `<path d="M0 0 H200 A200 200 0 0 1 0 200Z" fill="${c}"/><path d="M0 0 H130 A130 130 0 0 1 0 130Z" fill="${a}"/>`),
+    d("corner-waves", 300, 300, (c, a) => [40, 80, 120, 160].map((r, i) => `<path d="M0 ${r + 20} Q${r * 0.6} ${r * 0.6} ${r + 20} 0" ${st(i % 2 ? a : c, 6)}/>`).join("")),
+    d("corner-stars", 300, 300, (c, a) => `<path d="M20 280 V20 H280" ${st(c, 4)}/>` + [[60, 60, 22], [120, 45, 12], [45, 120, 12], [165, 40, 7], [40, 165, 7]].map(([x, y, r], i) => `<polygon points="${star(x, y, r, r * 0.45, 5)}" fill="${i ? a : c}"/>`).join("")),
+    d("corner-bracket", 300, 300, (c, a) => `<path d="M20 200 V60 Q20 20 60 20 H200" ${st(c, 7)}/><circle cx="20" cy="220" r="9" fill="${c}"/><circle cx="220" cy="20" r="9" fill="${c}"/><path d="M60 60 Q60 40 80 40 M40 80 Q40 60 60 60" ${st(a, 4)}/>`),
+    d("corner-branch", 300, 300, (c, a) => `<path d="M10 290 C40 160 140 60 290 10" ${st(c, 4)}/>` + [0.15, 0.3, 0.45, 0.6, 0.75].map((t, i) => {
+      const x = 10 + 280 * t, y = 290 - 280 * t - Math.sin(Math.PI * t) * 60;
+      return leaf(x, y, 44, -100 + i * 4, i % 2 ? a : c) + leaf(x, y, 44, -10 - i * 4, i % 2 ? c : a);
+    }).join("")),
   ] },
   { id: "botanic", it: "Foglie e fiori", es: "Hojas y flores", items: [
     d("leaf-single", 300, 300, (c, a) => leaf(40, 260, 300, -45, c).replace("/>", "/>") + `<path d="M40 260 L230 70" ${st(a, 4)}/>`),
@@ -123,6 +155,13 @@ export const DECO_CATEGORIES: DecoCategory[] = [
     }),
     d("monstera", 300, 300, (c) => `<path d="M150 280 C40 260 20 120 90 60 C140 20 230 30 260 100 C290 170 250 250 150 280Z" fill="${c}"/><path d="M150 280 Q150 160 170 60" ${st("#ffffff", 5)}/>` + [90, 130, 170, 210].map((y) => `<path d="M${155 + (y - 90) * 0.1} ${y} L60 ${y - 40}" ${st("#ffffff", 9)}/><path d="M${158 + (y - 90) * 0.1} ${y} L255 ${y - 30}" ${st("#ffffff", 9)}/>`).join("")),
     d("sprig", 200, 400, (c, a) => `<path d="M100 390 Q90 200 110 20" ${st(c, 4)}/>` + Array.from({ length: 8 }, (_, i) => leaf(100 + (i % 2 ? 4 : -4), 360 - i * 42, 55, i % 2 ? -40 : -140, i % 3 ? c : a)).join("")),
+    d("tulip", 200, 300, (c, a) => `<path d="M100 290 V150" ${st(a, 6)}/>` + leaf(100, 250, 70, -130, a) + leaf(100, 230, 60, -50, a) + `<path d="M50 70 L70 110 L100 60 L130 110 L150 70 C160 130 140 160 100 160 C60 160 40 130 50 70Z" fill="${c}"/>`),
+    d("rose", 300, 300, (c, a) => `<circle cx="150" cy="150" r="110" fill="${c}"/><path d="M150 150 m0 -12 a12 12 0 1 1 -12 12 a26 26 0 0 1 26 -26 a40 40 0 0 1 40 40 a54 54 0 0 1 -54 54 a68 68 0 0 1 -68 -68 a82 82 0 0 1 82 -82" ${st(a, 7)}/>`),
+    d("palm", 300, 300, (c) => `<path d="M150 290 Q160 200 150 150" ${st(c, 8)}/>` + [-150, -115, -80, -45, -10, 25].map((ang) => leaf(150, 150, 120, ang, c)).join("")),
+    d("clover", 300, 300, (c, a) => `<path d="M150 150 Q170 230 210 280" ${st(a, 8)}/>` + [0, 90, 180, 270].map((r) => `<path d="M150 150 C110 110 110 60 150 70 C190 60 190 110 150 150Z" fill="${c}" transform="rotate(${r + 45} 150 150)"/>`).join("")),
+    d("wheat", 200, 400, (c) => `<path d="M100 390 V60" ${st(c, 5)}/>` + Array.from({ length: 7 }, (_, i) => `<ellipse cx="80" cy="${90 + i * 36}" rx="13" ry="26" fill="${c}" transform="rotate(-30 80 ${90 + i * 36})"/><ellipse cx="120" cy="${90 + i * 36}" rx="13" ry="26" fill="${c}" transform="rotate(30 120 ${90 + i * 36})"/>`).join("") + `<ellipse cx="100" cy="50" rx="12" ry="26" fill="${c}"/>`),
+    d("olive", 500, 200, (c, a) => branch(20, 110, 460, c) + [[130, 140], [260, 70], [380, 140]].map(([x, y]) => `<ellipse cx="${x}" cy="${y}" rx="16" ry="22" fill="${a}"/>`).join("")),
+    d("blossom", 300, 300, (c, a) => Array.from({ length: 5 }, (_, i) => `<path d="M150 150 C110 110 115 40 140 45 L150 60 L160 45 C185 40 190 110 150 150Z" fill="${c}" transform="rotate(${i * 72} 150 150)"/>`).join("") + `<circle cx="150" cy="150" r="20" fill="${a}"/>` + Array.from({ length: 5 }, (_, i) => `<circle cx="150" cy="118" r="5" fill="${a}" transform="rotate(${i * 72 + 36} 150 150)"/>`).join("")),
   ] },
   { id: "blobs", it: "Macchie", es: "Manchas", items: [
     d("blob-1", 300, 300, (c) => blob(150, 150, 120, [1, 0.85, 1.05, 0.9, 1.1, 0.8, 1, 0.92], c)),
@@ -131,6 +170,16 @@ export const DECO_CATEGORIES: DecoCategory[] = [
     d("blob-duo", 300, 300, (c, a) => blob(130, 140, 100, [1, 0.8, 1.1, 0.9, 1.05, 0.85], c, 0.85) + blob(190, 170, 90, [0.9, 1.1, 0.8, 1, 0.95], a, 0.85)),
     d("brush", 600, 160, (c) => `<path d="M30 90 C120 40 260 50 380 60 C470 68 540 50 575 70 C585 80 570 100 540 104 C430 118 300 100 180 118 C110 128 60 130 35 118 C20 110 20 96 30 90Z" fill="${c}"/><path d="M60 128 C150 120 260 124 330 116" ${st(c, 4)}/>`),
     d("circle-soft", 300, 300, (c, a) => `<circle cx="150" cy="150" r="130" fill="${c}" opacity="0.35"/><circle cx="150" cy="150" r="90" fill="${c}" opacity="0.55"/><circle cx="150" cy="150" r="50" fill="${a}"/>`),
+    d("blob-tall", 260, 400, (c) => `<g transform="translate(130 200) scale(0.8 1.25) translate(-150 -150)">${blob(150, 150, 118, [1, 0.86, 1.08, 0.9, 1.05, 0.84, 1.02], c)}</g>`),
+    d("blob-ring", 300, 300, (c) => blob(150, 150, 105, [1, 0.88, 1.06, 0.92, 1.04, 0.86, 1], "none").replace('fill="none"', `fill="none" stroke="${c}" stroke-width="44"`)),
+    d("splash", 300, 300, (c) => blob(150, 150, 95, [1, 0.8, 1.1, 0.85, 1.05, 0.9, 1], c) + [[45, 60, 16], [250, 70, 12], [260, 230, 20], [60, 240, 10], [150, 30, 9], [30, 150, 8]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/>`).join("")),
+    d("brush-ring", 300, 300, (c) => `<path d="M150 30 C230 28 275 90 270 155 C265 225 205 272 140 268 C75 264 28 210 34 145 C40 80 90 40 160 38" ${st(c, 22)}/>`),
+    d("dots-blob", 300, 300, (c) => {
+      let s = "";
+      for (let x = 20; x < 300; x += 22) for (let y = 20; y < 300; y += 22) if ((x - 150) ** 2 / 1.2 + (y - 150) ** 2 < 125 ** 2) s += `<circle cx="${x}" cy="${y}" r="6" fill="${c}"/>`;
+      return s;
+    }),
+    d("brush-vertical", 160, 500, (c) => `<path d="M60 20 C110 30 120 120 110 220 C100 320 118 400 100 470 C92 490 60 490 52 470 C40 400 50 300 44 200 C38 110 30 30 60 20Z" fill="${c}"/>`),
   ] },
   { id: "labels", it: "Etichette", es: "Etiquetas", items: [
     d("ribbon", 600, 180, (c, a) => `<path d="M10 60 H90 V150 H10 L40 105Z" fill="${a}"/><path d="M590 60 H510 V150 H590 L560 105Z" fill="${a}"/><path d="M70 30 H530 V130 H70Z" fill="${c}"/><path d="M70 130 L90 150 V130Z M530 130 L510 150 V130Z" fill="#000" opacity="0.3"/>`),
@@ -140,6 +189,12 @@ export const DECO_CATEGORIES: DecoCategory[] = [
     d("label-round", 500, 160, (c, a) => `<rect x="10" y="10" width="480" height="140" rx="70" fill="${c}"/><rect x="26" y="26" width="448" height="108" rx="54" ${st(a, 3)}/>`),
     d("speech", 400, 300, (c) => `<path d="M60 30 H340 Q380 30 380 70 V180 Q380 220 340 220 H160 L90 280 L110 220 H60 Q20 220 20 180 V70 Q20 30 60 30Z" fill="${c}"/>`),
     d("banner-flag", 300, 400, (c, a) => `<path d="M30 10 H270 V390 L150 310 L30 390Z" fill="${c}"/><path d="M50 30 H250 V350 L150 285 L50 350Z" ${st(a, 3)}/>`),
+    d("price-tag", 300, 300, (c, a) => `<path d="M150 20 L280 150 L150 280 L30 160 L30 40 Z" fill="${c}" transform="rotate(-10 150 150)"/><circle cx="80" cy="80" r="16" fill="#ffffff"/><path d="M80 80 C60 40 30 30 10 40" ${st(a, 4)}/>`),
+    d("stamp", 400, 260, (c) => `<rect x="15" y="15" width="370" height="230" rx="12" ${st(c, 8)}/><rect x="35" y="35" width="330" height="190" rx="6" ${st(c, 3, 'stroke-dasharray="14 8"')}/>`),
+    d("ribbon-wave", 600, 180, (c, a) => `<path d="M60 50 Q180 20 300 50 T540 50 V130 Q420 100 300 130 T60 130Z" fill="${c}"/><path d="M60 50 L20 60 L45 95 L20 140 L60 130Z M540 50 L580 60 L555 95 L580 140 L540 130Z" fill="${a}"/>`),
+    d("hex-badge", 300, 300, (c, a) => `<polygon points="150,15 270,82 270,218 150,285 30,218 30,82" fill="${c}"/><polygon points="150,40 248,95 248,205 150,260 52,205 52,95" ${st(a, 4)}/>`),
+    d("shield", 300, 340, (c, a) => `<path d="M150 15 L275 55 V160 C275 240 220 295 150 325 C80 295 25 240 25 160 V55Z" fill="${c}"/><path d="M150 40 L250 72 V160 C250 225 205 270 150 296 C95 270 50 225 50 160 V72Z" ${st(a, 4)}/>`),
+    d("burst-12", 300, 300, (c, a) => `<polygon points="${star(150, 150, 140, 100, 12)}" fill="${c}"/><circle cx="150" cy="150" r="80" fill="${a}" opacity="0.5"/>`),
   ] },
   { id: "stars", it: "Stelle e luci", es: "Estrellas y brillos", items: [
     d("sparkle", 300, 300, (c) => sparkle(150, 150, 140, c)),
@@ -153,6 +208,12 @@ export const DECO_CATEGORIES: DecoCategory[] = [
     d("sun", 300, 300, (c, a) => `<circle cx="150" cy="150" r="62" fill="${a}"/>` + Array.from({ length: 12 }, (_, i) => `<path d="M150 18 L162 66 L138 66Z" fill="${c}" transform="rotate(${i * 30} 150 150)"/>`).join("")),
     d("moon", 300, 300, (c, a) => `<path d="M190 30 A125 125 0 1 0 270 210 A100 100 0 1 1 190 30Z" fill="${c}"/>` + sparkle(230, 90, 24, a)),
     d("stars-scatter", 400, 300, (c, a) => [[60, 60, 30], [200, 40, 18], [330, 90, 36], [120, 200, 22], [280, 230, 28], [40, 260, 14]].map(([x, y, r], i) => `<polygon points="${star(x, y, r, r * 0.42, 5)}" fill="${i % 2 ? a : c}"/>`).join("")),
+    d("star-outline", 300, 300, (c) => `<polygon points="${star(150, 158, 135, 58, 5)}" ${st(c, 10)}/>`),
+    d("star-6", 300, 300, (c, a) => `<polygon points="${star(150, 150, 140, 80, 6)}" fill="${c}"/><circle cx="150" cy="150" r="40" fill="${a}"/>`),
+    d("north-star", 300, 300, (c, a) => `<polygon points="${star(150, 150, 140, 22, 4)}" fill="${c}"/><polygon points="${star(150, 150, 80, 14, 4)}" fill="${a}" transform="rotate(45 150 150)"/>`),
+    d("comet", 400, 300, (c, a) => `<path d="M40 260 L260 80" ${st(a, 6)}/><path d="M70 270 L250 120" ${st(a, 3)}/><path d="M30 210 L230 60" ${st(a, 3)}/><polygon points="${star(300, 60, 50, 22, 5)}" fill="${c}"/>`),
+    d("glitter", 300, 300, (c, a) => [[60, 70, 30], [190, 50, 18], [240, 150, 40], [110, 190, 22], [60, 260, 14], [200, 255, 16]].map(([x, y, r], i) => sparkle(x, y, r, i % 2 ? a : c)).join("") + [[140, 110], [30, 170], [270, 260], [150, 280]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="5" fill="${c}"/>`).join("")),
+    d("stars-line", 600, 100, (c, a) => Array.from({ length: 7 }, (_, i) => `<polygon points="${star(60 + i * 80, 50, i % 2 ? 18 : 30, i % 2 ? 8 : 13, 5)}" fill="${i % 2 ? a : c}"/>`).join("")),
   ] },
   { id: "doodles", it: "Scarabocchi", es: "Garabatos", items: [
     d("arrow-curl", 400, 200, (c) => `<path d="M20 150 C80 40 160 40 160 110 C160 160 100 150 120 100 C140 50 260 60 360 90" ${st(c, 6)}/><path d="M330 60 L365 92 L320 115" ${st(c, 6)}/>`),
@@ -163,6 +224,17 @@ export const DECO_CATEGORIES: DecoCategory[] = [
     d("heart-line", 300, 280, (c) => `<path d="M150 250 C50 180 22 124 40 78 C58 32 122 30 150 84 C178 30 242 32 260 78 C278 124 250 180 150 250Z" ${st(c, 8)}/>`),
     d("squiggle", 500, 100, (c) => `<path d="M20 50 ${Array.from({ length: 9 }, (_, i) => `C${40 + i * 52} ${i % 2 ? 90 : 10} ${60 + i * 52} ${i % 2 ? 90 : 10} ${72 + i * 52} 50`).join(" ")}" ${st(c, 6)}/>`),
     d("exclaim", 200, 300, (c) => `<path d="M80 30 L120 30 L110 200 L90 200Z" fill="${c}"/><circle cx="100" cy="255" r="22" fill="${c}"/><path d="M40 60 L20 40 M160 60 L180 40 M30 120 L8 120 M170 120 L192 120" ${st(c, 6)}/>`),
+    d("spiral", 300, 300, (c) => {
+      let p = "M150 150";
+      for (let t = 0; t < 6 * Math.PI; t += 0.2) p += ` L${(150 + Math.cos(t) * t * 6.5).toFixed(1)} ${(150 + Math.sin(t) * t * 6.5).toFixed(1)}`;
+      return `<path d="${p}" ${st(c, 7)}/>`;
+    }),
+    d("crown", 300, 220, (c, a) => `<path d="M30 190 L20 60 L90 120 L150 30 L210 120 L280 60 L270 190Z" ${st(c, 8)}/>` + [[20, 60], [150, 30], [280, 60]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="12" fill="${a}"/>`).join("")),
+    d("cloud", 400, 260, (c) => `<path d="M90 220 C40 220 20 180 40 150 C30 110 70 80 110 95 C120 50 180 30 220 60 C250 30 320 40 330 95 C380 100 390 160 360 190 C365 215 340 225 310 220Z" ${st(c, 8)}/>`),
+    d("smile", 300, 300, (c) => `<circle cx="150" cy="150" r="125" ${st(c, 8)}/><circle cx="110" cy="120" r="12" fill="${c}"/><circle cx="190" cy="120" r="12" fill="${c}"/><path d="M95 180 Q150 240 205 180" ${st(c, 8)}/>`),
+    d("double-underline", 500, 100, (c) => `<path d="M20 40 C160 25 320 30 480 30" ${st(c, 7)}/><path d="M40 70 C180 55 320 62 460 58" ${st(c, 7)}/>`),
+    d("emphasis", 300, 200, (c) => `<path d="M60 150 L20 110 M90 110 L70 50 M150 100 V30 M210 110 L230 50 M240 150 L280 110" ${st(c, 9)}/>`),
+    d("arrow-loop-down", 260, 400, (c) => `<path d="M130 20 C60 60 50 140 110 160 C170 180 190 110 140 110 C80 110 70 230 130 360" ${st(c, 7)}/><path d="M95 330 L130 365 L165 328" ${st(c, 7)}/>`),
   ] },
   { id: "party", it: "Feste", es: "Fiestas", items: [
     d("confetti", 400, 300, (c, a) => {
@@ -178,6 +250,26 @@ export const DECO_CATEGORIES: DecoCategory[] = [
     d("gift", 300, 300, (c, a) => `<rect x="40" y="120" width="220" height="160" rx="10" fill="${c}"/><rect x="25" y="85" width="250" height="50" rx="10" fill="${c}"/><rect x="135" y="85" width="30" height="195" fill="${a}"/><path d="M150 85 C110 20 50 40 80 80 Z M150 85 C190 20 250 40 220 80 Z" fill="${a}"/>`),
     d("cheers", 300, 300, (c, a) => `<path d="M70 40 H140 L130 140 Q105 165 80 140Z" ${st(c, 6)}/><path d="M105 155 V250 M75 255 H135" ${st(c, 6)}/><path d="M170 50 H240 L230 150 Q205 175 180 150Z" ${st(c, 6)}/><path d="M205 165 V260 M175 265 H235" ${st(c, 6)}/>` + sparkle(155, 30, 22, a)),
     d("candle-cake", 300, 300, (c, a) => `<rect x="50" y="150" width="200" height="120" rx="14" fill="${c}"/><path d="M50 185 Q75 210 100 185 Q125 210 150 185 Q175 210 200 185 Q225 210 250 185" ${st("#ffffff", 8)}/><rect x="142" y="90" width="16" height="60" rx="4" fill="${a}"/><path d="M150 50 C165 70 160 85 150 88 C140 85 135 70 150 50Z" fill="${a}"/>`),
+    d("party-hat", 300, 340, (c, a) => `<path d="M150 30 L250 300 H50Z" fill="${c}"/><path d="M110 140 L190 140 M90 200 L210 200 M70 260 L230 260" ${st(a, 9)}/><circle cx="150" cy="30" r="20" fill="${a}"/>`),
+    d("fireworks", 400, 400, (c, a) => {
+      const f = (cx: number, cy: number, r: number, col: string) => Array.from({ length: 12 }, (_, i) => {
+        const t = (Math.PI * 2 * i) / 12;
+        return `<line x1="${cx + Math.cos(t) * r * 0.3}" y1="${cy + Math.sin(t) * r * 0.3}" x2="${cx + Math.cos(t) * r}" y2="${cy + Math.sin(t) * r}" ${st(col, 6)}/><circle cx="${cx + Math.cos(t) * (r + 12)}" cy="${cy + Math.sin(t) * (r + 12)}" r="4" fill="${col}"/>`;
+      }).join("");
+      return f(150, 150, 110, c) + f(300, 290, 70, a);
+    }),
+    d("bow", 400, 260, (c, a) => `<path d="M200 130 C140 40 40 40 50 120 C60 190 150 170 200 130Z M200 130 C260 40 360 40 350 120 C340 190 250 170 200 130Z" fill="${c}"/><path d="M190 140 L150 250 M210 140 L250 250" ${st(c, 14)}/><circle cx="200" cy="130" r="26" fill="${a}"/>`),
+    d("bottle", 200, 400, (c, a) => `<path d="M80 20 H120 V110 C160 140 170 170 170 210 V370 Q170 390 150 390 H50 Q30 390 30 370 V210 C30 170 40 140 80 110Z" fill="${c}"/><rect x="30" y="220" width="140" height="90" fill="${a}"/><rect x="76" y="10" width="48" height="30" rx="5" fill="${a}"/>`),
+    d("lights", 600, 200, (c, a) => `<path d="M10 40 Q300 130 590 40" ${st(c, 3)}/>` + Array.from({ length: 9 }, (_, i) => {
+      const x = 50 + i * 62;
+      const y = 40 + Math.sin((Math.PI * (x - 10)) / 580) * 46;
+      return `<rect x="${x - 6}" y="${y - 2}" width="12" height="12" fill="${c}"/><ellipse cx="${x}" cy="${y + 32}" rx="14" ry="22" fill="${i % 2 ? a : c}"/>`;
+    }).join("")),
+    d("star-garland", 600, 200, (c, a) => `<path d="M10 30 Q300 100 590 30" ${st(c, 2)}/>` + Array.from({ length: 7 }, (_, i) => {
+      const x = 60 + i * 80;
+      const y = 30 + Math.sin((Math.PI * (x - 10)) / 580) * 35;
+      return `<line x1="${x}" y1="${y}" x2="${x}" y2="${y + 50 + (i % 2) * 30}" ${st(c, 2)}/><polygon points="${star(x, y + 70 + (i % 2) * 30, 22, 9, 5)}" fill="${i % 2 ? a : c}"/>`;
+    }).join("")),
   ] },
 ];
 
