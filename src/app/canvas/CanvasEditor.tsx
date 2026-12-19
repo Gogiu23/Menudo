@@ -26,6 +26,7 @@ import { useGlow } from "./glow";
 import type { Lang } from "../i18n";
 import { LANG_KEY, loadLang, makeTr, type Tr } from "./i18n";
 import { ImageSearch } from "./ImageSearch";
+import { DecoLibrary } from "./DecoLibrary";
 import { MAX_PAGES, readPdf, type PdfError } from "./pdfLoad";
 import { okLink, pullLinks, pushLinks } from "./menuLink";
 import { formatPrice } from "../price";
@@ -1177,7 +1178,7 @@ export default function CanvasEditor() {
     if (!file) return;
     const r = new FileReader();
     r.onload = async () => {
-      const img = await shrink(String(r.result), 1600, file.type === "image/png");
+      const img = await shrink(String(r.result), 1600, file.type === "image/png" || file.type === "image/svg+xml"); // con transparencia
       const width = Math.min(100, w - 20);
       add({ id: uid(), type: "image", src: img.src, x: 10, y: 10, width, height: (width * img.h) / img.w, ...common });
     };
@@ -2100,6 +2101,10 @@ export default function CanvasEditor() {
           {tr("Carica un'immagine")}
           <input type="file" accept="image/*" className="sr-only" onChange={(e) => { addImage(e.target.files?.[0]); e.target.value = ""; }} />
         </label>
+        <hr className="border-laguna/50" />
+        <h3 className="text-[13px] font-semibold">{tr("Decorazioni")}</h3>
+        <p className="-mt-2 text-xs text-ink/60">{tr("Disegni pronti per qualsiasi design: scegli il colore e tocca per aggiungerli.")}</p>
+        <DecoLibrary onPick={addImage} tr={tr} lang={lang} />
         <hr className="border-laguna/50" />
         <h3 className="text-[13px] font-semibold">{tr("Bordi dell'immagine")}</h3>
         {imageCorners ?? <p className="text-sm text-ink/70">{tr("Seleziona un'immagine per arrotondarne gli angoli.")}</p>}
