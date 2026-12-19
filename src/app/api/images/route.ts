@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { imageCategory } from "../../canvas/imageCategories";
 
 // Pixabay: imágenes con fondo transparente, uso comercial sin atribución. Clave gratis en pixabay.com/api/docs
 type Hit = { id: number; previewURL: string; webformatURL: string };
@@ -25,23 +26,44 @@ export async function GET(req: NextRequest) {
     return new Response(r.body, { headers: { "content-type": type, "cache-control": "public, max-age=86400" } });
   }
 
+  const lang = p.get("lang") === "es" ? "es" : "it";
+  const search = async (q: string, per: number) => {
+    const api = new URL("https://pixabay.com/api/");
+    api.search = new URLSearchParams({ key, q, lang, colors: "transparent", safesearch: "true", per_page: String(per) }).toString();
+    const r = await fetch(api, { next: { revalidate: 86400 } });
+    if (!r.ok) throw new Error("upstream");
+    return ((await r.json()) as { hits: Hit[] }).hits;
+  };
+  const out = (hits: Hit[]) =>
+    // Pixabay pide guardar en caché las búsquedas 24 h
+    Response.json(hits.map((h) => ({ id: h.id, thumb: h.previewURL, src: h.webformatURL })), { headers: { "cache-control": "public, s-maxage=86400" } });
+
+  // ?cat=: una categoría de la galería (solo las nuestras): sus búsquedas, alternadas y sin repetidas
+  const cat = p.get("cat");
+  if (cat) {
+    const c = imageCategory(cat);
+    if (!c) return Response.json({ error: "nocat" }, { status: 400 });
+    try {
+      const lists = await Promise.all(c.q[lang].map((q) => search(q, 20)));
+      const seen = new Set<number>();
+      const mixed: Hit[] = [];
+      for (let i = 0; i < 20; i++)
+        for (const l of lists)
+          if (l[i] && !seen.has(l[i].id)) {
+            seen.add(l[i].id);
+            mixed.push(l[i]);
+          }
+      return out(mixed.slice(0, 36));
+    } catch {
+      return Response.json({ error: "upstream" }, { status: 502 });
+    }
+  }
+
   const q = (p.get("q") ?? "").trim().slice(0, 100);
   if (!q) return Response.json([]);
-  const api = new URL("https://pixabay.com/api/");
-  api.search = new URLSearchParams({
-    key,
-    q,
-    lang: p.get("lang") === "es" ? "es" : "it",
-    colors: "transparent",
-    safesearch: "true",
-    per_page: "30",
-  }).toString();
-  const r = await fetch(api);
-  if (!r.ok) return Response.json({ error: "upstream" }, { status: 502 });
-  const { hits } = (await r.json()) as { hits: Hit[] };
-  // Pixabay pide guardar en caché las búsquedas 24 h
-  return Response.json(
-    hits.map((h) => ({ id: h.id, thumb: h.previewURL, src: h.webformatURL })),
-    { headers: { "cache-control": "public, s-maxage=86400" } },
-  );
+  try {
+    return out(await search(q, 30));
+  } catch {
+    return Response.json({ error: "upstream" }, { status: 502 });
+  }
 }
