@@ -848,7 +848,7 @@ export default function CanvasEditor() {
   const [styleClip, setStyleClip] = useState<Partial<Extract<El, { type: "text" }>> | null>(null);
   const [fontOpen, setFontOpen] = useState(false);
   const [fontPreview, setFontPreview] = useState<FontKey | null>(null);
-  const [ghost, setGhost] = useState<El | null>(null); // vista previa del texto que añadiría un estilo (Titolo, Sottotitolo, Corpo)
+  const [ghost, setGhost] = useState<El | null>(null); // vista previa de lo que se añadiría: un estilo de texto o una decorazione
   const [fontPos, setFontPos] = useState<{ left: number; top: number } | null>(null); // dónde se pinta la lista de letras (coordenadas de la ventana)
   // La lista se cierra al pulsar fuera de ella y de su botón
   useEffect(() => {
@@ -2104,7 +2104,13 @@ export default function CanvasEditor() {
         <hr className="border-laguna/50" />
         <h3 className="text-[13px] font-semibold">{tr("Decorazioni")}</h3>
         <p className="-mt-2 text-xs text-ink/60">{tr("Disegni pronti per qualsiasi design: scegli il colore e tocca per aggiungerli.")}</p>
-        <DecoLibrary onPick={addImage} tr={tr} lang={lang} />
+        <DecoLibrary onPick={addImage} tr={tr} lang={lang}
+          onPreview={(p) => {
+            // Translúcida en la hoja, donde y como se añadiría (mismo tamaño que «Carica un'immagine»)
+            if (!p) return setGhost(null);
+            const width = Math.min(100, w - 20);
+            setGhost({ ...placed({ id: "__ghost", type: "image", src: p.src, x: 10, y: 10, width, height: (width * p.h) / p.w, ...common }, els), id: "__ghost", locked: true, opacity: 0.55 });
+          }} />
         <hr className="border-laguna/50" />
         <h3 className="text-[13px] font-semibold">{tr("Bordi dell'immagine")}</h3>
         {imageCorners ?? <p className="text-sm text-ink/70">{tr("Seleziona un'immagine per arrotondarne gli angoli.")}</p>}

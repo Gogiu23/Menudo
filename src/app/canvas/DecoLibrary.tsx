@@ -6,12 +6,17 @@ import type { Tr } from "./i18n";
 import { focus } from "./ui";
 
 /* Galería de decoraciones: categorías, color y dibujos listos. Un clic y el dibujo va a la hoja como imagen transparente. */
-export function DecoLibrary({ onPick, tr, lang }: { onPick: (f: File) => void; tr: Tr; lang: string }) {
+// onPreview: el dibujo bajo el ratón (o con el foco), para verlo en la hoja antes de añadirlo; null al salir
+export function DecoLibrary({ onPick, onPreview, tr, lang }: { onPick: (f: File) => void; onPreview?: (p: { src: string; w: number; h: number } | null) => void; tr: Tr; lang: string }) {
   const [cat, setCat] = useState(DECO_CATEGORIES[0].id);
   const [col, setCol] = useState(0);
   const [c, a] = DECO_COLORS[col];
   const items = DECO_CATEGORIES.find((x) => x.id === cat)!.items;
-  const pick = (x: Deco) => onPick(new File([decoSvg(x, c, a)], `${x.id}.svg`, { type: "image/svg+xml" }));
+  const pick = (x: Deco) => {
+    onPreview?.(null);
+    onPick(new File([decoSvg(x, c, a)], `${x.id}.svg`, { type: "image/svg+xml" }));
+  };
+  const show = (x: Deco) => onPreview?.({ src: decoUrl(x, c, a, 2), w: x.w, h: x.h });
   return (
     <div className="space-y-3">
       <div role="radiogroup" aria-label={tr("Categorie")} className="flex flex-wrap gap-1.5">
@@ -29,9 +34,9 @@ export function DecoLibrary({ onPick, tr, lang }: { onPick: (f: File) => void; t
             style={{ background: `linear-gradient(135deg, ${x} 50%, ${y} 50%)` }} />
         ))}
       </div>
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-3 gap-2" onMouseLeave={() => onPreview?.(null)} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && onPreview?.(null)}>
         {items.map((x) => (
-          <button key={x.id} type="button" aria-label={tr("Aggiungi immagine")} onClick={() => pick(x)}
+          <button key={x.id} type="button" aria-label={tr("Aggiungi immagine")} onClick={() => pick(x)} onMouseEnter={() => show(x)} onFocus={() => show(x)}
             className={`glow glow-soft grid aspect-square place-items-center rounded-lg bg-[repeating-conic-gradient(#e5eef0_0_25%,#fff_0_50%)] bg-[length:16px_16px] p-2 ring-1 ring-laguna transition hover:ring-2 hover:ring-mare ${focus}`}>
             {/* eslint-disable-next-line @next/next/no-img-element -- SVG propio generado aquí */}
             <img src={decoUrl(x, c, a)} alt="" className="max-h-full max-w-full object-contain" />

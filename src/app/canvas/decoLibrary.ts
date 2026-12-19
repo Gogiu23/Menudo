@@ -290,4 +290,4 @@ export const DECO_COLORS: [string, string][] = [
 export function decoSvg(x: Deco, c: string, a: string, scale = 4) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${x.w} ${x.h}" width="${x.w * scale}" height="${x.h * scale}">${x.draw(c, a)}</svg>`;
 }
-export const decoUrl = (x: Deco, c: string, a: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(decoSvg(x, c, a, 1))}`;
+export const decoUrl = (x: Deco, c: string, a: string, scale = 1) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(decoSvg(x, c, a, scale))}`;
