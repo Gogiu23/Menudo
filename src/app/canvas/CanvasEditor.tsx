@@ -330,12 +330,14 @@ function load() {
   // docId: identifica este documento; la carta del editor normal guarda con él el diseño que dibuja (Menu.free)
   let docId = "";
   let title = ""; // título del proyecto: lo pone el usuario en la cabecera; la página principal lo muestra
+  let archId: string | null = null; // su entrada en el archivo, si ya se guardó o se abrió desde allí
   try {
     const r = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null");
     if (typeof r?.docId === "string") docId = r.docId;
     if (typeof r?.title === "string") title = r.title.slice(0, 80);
+    if (typeof r?.archId === "string") archId = r.archId;
   } catch {}
-  return { ...l, docId: docId || uid(), title, pages: pullLinks(l.pages, readMenuRaw(), formatPrice) };
+  return { ...l, docId: docId || uid(), title, archId, pages: pullLinks(l.pages, readMenuRaw(), formatPrice) };
 }
 const menuFreeOf = (m: Record<string, unknown> | null) => {
   const f = m?.free as FreeDoc | undefined;
@@ -706,7 +708,10 @@ export default function CanvasEditor() {
   const [partMsg, setPartMsg] = useState("");
   const [hasClip, setHasClip] = useState(() => readClip().length > 0);
   const pasteN = useRef(0); // cuántas veces seguidas se ha pegado lo mismo: cada pegado se desplaza un poco más
-  const [designName, setDesignName] = useState("");
+  // Entrada del archivo que corresponde a este proyecto (al guardarlo o abrirlo desde el archivo): guardar otra vez la
+  // sustituye sin preguntar; otra con el mismo nombre sí pregunta. savedFlash: «Salvato» un momento en el botón
+  const [archId, setArchId] = useState<string | null>(init.archId);
+  const [savedFlash, setSavedFlash] = useState(false);
   const [archiveMsg, setArchiveMsg] = useState("");
   const { w, h } = PAPERS[paper];
 
@@ -833,14 +838,14 @@ export default function CanvasEditor() {
         // Si la carta dibuja este documento, se le pasa el diseño al día
         if (menuFreeOf(raw)?.docId === docId) menu = { ...(menu ?? raw), free: { docId, paper, pages, bg, bgGrad, at: Date.now() } satisfies FreeDoc };
         if (menu) localStorage.setItem(MENU_KEY, JSON.stringify(menu));
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({ paper, copies, pages, tables, bg, bgGrad, docId, title: projTitle }));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ paper, copies, pages, tables, bg, bgGrad, docId, title: projTitle, archId }));
         setSaveError(false);
       } catch {
         setSaveError(true); // normalmente: demasiadas imágenes para el límite del navegador
       }
     }, 400);
     return () => clearTimeout(t);
-  }, [paper, copies, hist.pages, tables, bg, bgGrad, docId, projTitle]);
+  }, [paper, copies, hist.pages, tables, bg, bgGrad, docId, projTitle, archId]);
 
   // `merge`: ediciones desde el panel (escribir, deslizadores) que deben deshacerse de una vez
   // Último ajuste de estilo por tipo de elemento (color del texto, de la forma…): se anota al editar y se aplica a los nuevos
@@ -1369,14 +1374,22 @@ export default function CanvasEditor() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- solo al abrir el editor
   }, []);
   const refreshSaved = () => designs.list().then(setSaved);
+  // Guardar en el archivo con el título del proyecto (botón de la barra de arriba o Ctrl+S)
   const saveDesign = async () => {
-    const name = designName.trim() || projTitle.trim() || tr("Senza nome");
+    const name = projTitle.trim() || tr("Senza nome");
     try {
       const same = saved.find((d) => d.name.toLowerCase() === name.toLowerCase());
-      if (same && !(await askConfirm({ message: lang === "es" ? `Ya existe «${same.name}». ¿Quieres reemplazarlo?` : `Esiste già «${same.name}». Sostituirlo?`, confirmLabel: tr("Sostituisci"), danger: true }))) return;
-      await designs.save({ id: same?.id ?? uid(), name, savedAt: Date.now(), doc: { paper, copies, pages: hist.pages, tables, bg, bgGrad } });
-      setDesignName("");
+      if (same && same.id !== archId && !(await askConfirm({ message: lang === "es" ? `Ya existe «${same.name}». ¿Quieres reemplazarlo?` : `Esiste già «${same.name}». Sostituirlo?`, confirmLabel: tr("Sostituisci"), danger: true }))) return;
+      const id = same?.id ?? uid();
+      // Solo desde manejadores de eventos (botón, Ctrl+S), nunca durante el render
+      // eslint-disable-next-line react-hooks/purity
+      const savedAt = Date.now();
+      await designs.save({ id, name, savedAt, doc: { paper, copies, pages: hist.pages, tables, bg, bgGrad } });
+      setArchId(id);
+      if (!projTitle.trim()) setProjTitle(name);
       setArchiveMsg(lang === "es" ? `Guardado «${name}».` : `Salvato «${name}».`);
+      setSavedFlash(true);
+      setTimeout(() => setSavedFlash(false), 1800);
       await refreshSaved();
     } catch {
       setArchiveMsg(tr("Non sono riuscito a salvare: forse manca spazio sul dispositivo."));
@@ -1391,6 +1404,7 @@ export default function CanvasEditor() {
     setBgGrad(okGrad(d.doc.bgGrad));
     setPages(() => cleanPages(d.doc.pages));
     setDocId(uid());
+    setArchId(d.id);
     setProjTitle(d.name);
     goPage(0);
     setArchiveMsg(lang === "es" ? `Abierto «${d.name}».` : `Aperto «${d.name}».`);
@@ -1432,6 +1446,7 @@ export default function CanvasEditor() {
       setPages(() => [starter()]);
       setDocId(uid());
       setProjTitle("");
+      setArchId(null);
       goPage(0);
       setArchiveMsg(saved ? tr("Il design precedente è nell'archivio.") : tr("Nuovo progetto in bianco."));
       if (andImport) importMenu("A4", true);
@@ -1547,6 +1562,12 @@ export default function CanvasEditor() {
         // Primero se quita la selección; sin nada seleccionado, Esc cierra la sección abierta del panel izquierdo
         if (sels.length) setSels([]);
         else setPanel("");
+        return;
+      }
+      // Ctrl+S: al archivo con el título (también escribiendo), en vez de guardar la página del navegador
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        saveDesign();
         return;
       }
       if ((e.ctrlKey || e.metaKey) && !typing) {
@@ -2395,20 +2416,11 @@ export default function CanvasEditor() {
             <button className={secondary} disabled={busy} onClick={exportPdf}><Icon d={ICONS.download} className="size-4" />PDF</button>
             <button className={secondary} disabled={busy} onClick={exportPng}><Icon d={ICONS.download} className="size-4" />PNG</button>
             <button className={secondary} disabled={busy} onClick={print}><Icon d={ICONS.print} className="size-4" />{tr("Stampa")}</button>
-            <button className={secondary} onClick={async () => { if (await askConfirm({ message: tr("Cancellare tutto e ricominciare?"), confirmLabel: tr("Cancella tutto"), danger: true })) { setPages(() => [starter(w)]); setProjTitle(""); setBg(PAPER_WHITE); setBgGrad(undefined); setDocId(uid()); goPage(0); } }}><Icon d={ICONS.reset} className="size-4" />{tr("Nuovo")}</button>
+            <button className={secondary} onClick={async () => { if (await askConfirm({ message: tr("Cancellare tutto e ricominciare?"), confirmLabel: tr("Cancella tutto"), danger: true })) { setPages(() => [starter(w)]); setProjTitle(""); setArchId(null); setBg(PAPER_WHITE); setBgGrad(undefined); setDocId(uid()); goPage(0); } }}><Icon d={ICONS.reset} className="size-4" />{tr("Nuovo")}</button>
           </div>
           {exportError && <p role="alert" className="rounded-lg bg-sabbia px-3 py-2 text-sm font-semibold">{exportError}</p>}
           {saveError && <p role="alert" className="rounded-lg bg-sabbia px-3 py-2 text-sm font-semibold">{tr("Non c'è spazio per salvare: ci sono troppe immagini. Il lavoro non verrà ripristinato se ricarichi.")}</p>}
         <hr className="border-laguna/50" />
-          <div className="flex gap-2">
-            <span className="glow glow-soft block min-w-0 flex-1 rounded-lg">
-              <input
-                aria-label={tr("Nome del design")} className={input} placeholder={tr("Nome del design")} value={designName}
-                onChange={(e) => setDesignName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && saveDesign()}
-              />
-            </span>
-            <button className={secondary} onClick={saveDesign}><Icon d={ICONS.save} className="size-4" />{tr("Salva")}</button>
-          </div>
           {archiveMsg && <p role="status" className="text-sm text-ink/65">{archiveMsg}</p>}
           <ul className="space-y-2">
             {saved.map((d) => (
@@ -2453,8 +2465,16 @@ export default function CanvasEditor() {
               <input
                 aria-label={tr("Titolo del progetto")} placeholder={tr("Titolo del progetto")} maxLength={80} value={projTitle}
                 onChange={(e) => setProjTitle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-                className={`glow glow-soft min-w-0 max-w-72 flex-1 truncate rounded-lg border border-transparent bg-transparent px-2 py-1.5 font-display text-[15px] font-semibold placeholder:font-normal placeholder:text-ink/45 hover:border-laguna focus:border-mare focus:outline-2 focus:outline-mare/40 ${focus}`}
+                className={`glow glow-soft field-sizing-content min-w-36 max-w-72 truncate rounded-lg border border-transparent bg-transparent px-2 py-1.5 font-display text-[15px] font-semibold placeholder:font-normal placeholder:text-ink/45 hover:border-laguna focus:border-mare focus:outline-2 focus:outline-mare/40 ${focus}`}
               />
+              {/* Guardar en el archivo con ese título (lo encuentras en «File» y en la página principal) */}
+              <Tip label={tr("Salva nell'archivio")} hint={tr("Ctrl+S · con il titolo del progetto")}>
+                <button type="button" aria-label={tr("Salva nell'archivio")} onClick={saveDesign}
+                  className={`glow glow-soft inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-laguna px-3 text-sm font-semibold hover:bg-laguna/30 ${focus} ${savedFlash ? "border-mare bg-mare/15" : ""}`}>
+                  <Icon d={savedFlash ? "M5 12l5 5L20 7" : ICONS.save} className="size-[18px]" />
+                  <span className="hidden sm:inline">{savedFlash ? tr("Salvato") : tr("Salva")}</span>
+                </button>
+              </Tip>
               <p className="hidden min-w-0 truncate text-xs text-ink/70 lg:block" aria-live="polite">
                 {tr("Editor avanzato · Le modifiche si salvano da sole")}
               </p>
