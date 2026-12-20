@@ -848,7 +848,8 @@ export default function CanvasEditor() {
   const [styleClip, setStyleClip] = useState<Partial<Extract<El, { type: "text" }>> | null>(null);
   const [fontOpen, setFontOpen] = useState(false);
   const [fontPreview, setFontPreview] = useState<FontKey | null>(null);
-  const [ghost, setGhost] = useState<El | null>(null); // vista previa de lo que se añadiría: un estilo de texto o una decorazione
+  const [ghost, setGhost] = useState<El | null>(null); // vista previa de lo que se añadiría: un estilo de texto, una decorazione o una forma
+  const [cursorGhost, setCursorGhost] = useState<El | null>(null);
   const [fontPos, setFontPos] = useState<{ left: number; top: number } | null>(null); // dónde se pinta la lista de letras (coordenadas de la ventana)
   // La lista se cierra al pulsar fuera de ella y de su botón
   useEffect(() => {
@@ -885,6 +886,9 @@ export default function CanvasEditor() {
     while (a.some((x) => x.x === e.x && x.y === y)) y += 8;
     return { ...e, y } as El;
   };
+  // La forma de una herramienta, con su tamaño por defecto y centrada en (cx, cy): lo que crea un clic sin arrastrar
+  const toolGhost = (t: DrawTool, cx: number, cy: number): El =>
+    ({ ...placed(t.make({ x: cx - t.def[0] / 2, y: cy - t.def[1] / 2, w: t.def[0], h: t.def[1], angle: 0 }, "__ghost"), els), id: "__ghost", locked: true, opacity: 0.55 }) as El;
   const add = (e0: El) => {
     setEls((a) => [...a, placed(e0, a)]); // varios «Aggiungi» seguidos no se apilan
     setSel(e0.id);
@@ -896,6 +900,8 @@ export default function CanvasEditor() {
   const [drag, setDrag] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null); // la verdad al soltar (el estado llega tarde y soltar se oye dos veces)
   const pickTool = (id: string) => {
+    setGhost(null);
+    setCursorGhost(null);
     if (tool?.id === id) return setTool(null); // pulsar la misma otra vez la suelta
     setSels([]);
     setEditing(null);
@@ -1778,7 +1784,9 @@ export default function CanvasEditor() {
     return els.map((x) => (sels.includes(x.id) && !x.locked && isText(x) ? merged(x, p) : x));
   };
   const fontView = (fontOpen && fontPreview && previewOf({ fontFamily: fontPreview })) || els;
-  const viewEls = ghost ? [...fontView, ghost] : fontView;
+  // Con una forma elegida, la que crearía un clic sigue al puntero sobre la hoja (hasta empezar a arrastrar)
+  const shownGhost = ghost ?? (tool && !drag ? cursorGhost : null);
+  const viewEls = shownGhost ? [...fontView, shownGhost] : fontView;
   const barBtn = `glow grid size-9 shrink-0 place-items-center rounded-lg text-ink/80 hover:bg-laguna/30 ${focus}`;
   const barOn = "bg-laguna/40 text-ink";
   const stepSize = (k: number) => tx && styleText({ fontSize: Math.max(2, Math.round((tx.fontSize + k) * 10) / 10) });
@@ -1992,6 +2000,11 @@ export default function CanvasEditor() {
     { name: tr("Sottotitolo"), hint: tr("Per le categorie del menù"), cls: "text-base font-semibold", o: { fontSize: 10, bold: true, width: 170 } },
     { name: tr("Corpo"), hint: tr("Per piatti, ingredienti e prezzi"), cls: "text-sm", o: { fontSize: 6, width: 170 } },
   ];
+  // Al pasar por una forma u objeto del panel (o con el foco): se ve en el centro de la hoja, translúcida, con su tamaño por defecto
+  const previewTool = (id: string) => {
+    const show = () => setGhost(toolGhost(drawTool(id), w / 2, h / 2));
+    return { onMouseEnter: show, onFocus: show, onMouseLeave: () => setGhost(null), onBlur: () => setGhost(null) };
+  };
   const kinds = (stroke: boolean) => (Object.keys(SHAPES) as ShapeKind[]).filter((k) => SHAPES[k].stroke === stroke);
   const on = (id: string) => (tool?.id === id ? " ring-2 ring-mare bg-mare/15" : ""); // la herramienta activa
   const tile = `flex flex-col items-center gap-1.5 rounded-lg bg-laguna/20 px-2 py-3 text-center glow lift hover:bg-laguna/35 ${focus}`;
@@ -2027,14 +2040,14 @@ export default function CanvasEditor() {
         <p className="text-sm text-ink/70">{tr("Scegli una forma e trascina sulla carta per disegnarla. Maiusc la mantiene proporzionata.")}</p>
         <div className="grid grid-cols-2 gap-2">
           {shapes.map((s) => (
-            <button key={s.id} title={s.hint} aria-pressed={tool?.id === s.id} className={`flex flex-col items-center gap-1.5 rounded-lg bg-laguna/20 px-2 py-3 text-center glow lift hover:bg-laguna/35 ${focus}${on(s.id)}`} onClick={() => pickTool(s.id)}>
+            <button key={s.id} title={s.hint} aria-pressed={tool?.id === s.id} className={`flex flex-col items-center gap-1.5 rounded-lg bg-laguna/20 px-2 py-3 text-center glow lift hover:bg-laguna/35 ${focus}${on(s.id)}`} onClick={() => pickTool(s.id)} {...previewTool(s.id)}>
               <Icon d={s.icon} className="size-7 text-mare" />
               <span className="text-[13px] font-semibold">{s.name}</span>
               <span className="text-xs leading-tight text-ink/70">{s.hint}</span>
             </button>
           ))}
           {kinds(false).map((k) => (
-            <button key={k} title={tr(SHAPES[k].hint)} aria-pressed={tool?.id === k} className={`${tile}${on(k)}`} onClick={() => pickTool(k)}>
+            <button key={k} title={tr(SHAPES[k].hint)} aria-pressed={tool?.id === k} className={`${tile}${on(k)}`} onClick={() => pickTool(k)} {...previewTool(k)}>
               <ShapeIcon kind={k} className="size-7 text-mare" />
               <span className="text-[13px] font-semibold">{tr(SHAPES[k].label)}</span>
               <span className="text-xs leading-tight text-ink/70">{tr(SHAPES[k].hint)}</span>
@@ -2048,7 +2061,7 @@ export default function CanvasEditor() {
         <p className="text-sm text-ink/70">{tr("Icone semplici: scegline una e trascina sulla carta per disegnarla. Poi cambia colore e misura.")}</p>
         <div className="grid grid-cols-2 gap-2">
           {kinds(true).map((k) => (
-            <button key={k} title={tr(SHAPES[k].hint)} aria-pressed={tool?.id === k} className={`${tile}${on(k)}`} onClick={() => pickTool(k)}>
+            <button key={k} title={tr(SHAPES[k].hint)} aria-pressed={tool?.id === k} className={`${tile}${on(k)}`} onClick={() => pickTool(k)} {...previewTool(k)}>
               <ShapeIcon kind={k} className="size-7 text-mare" />
               <span className="text-[13px] font-semibold">{tr(SHAPES[k].label)}</span>
               <span className="text-xs leading-tight text-ink/70">{tr(SHAPES[k].hint)}</span>
@@ -2563,6 +2576,7 @@ export default function CanvasEditor() {
             onMouseMove={(e) => {
               if (tool) {
                 const p = toMm(e.target.getStage()!);
+                if (!dragRef.current) setCursorGhost(toolGhost(tool, p.x, p.y));
                 moveDraw(p.x, p.y, e.evt.shiftKey);
                 return;
               }
@@ -2572,7 +2586,7 @@ export default function CanvasEditor() {
               setMarquee({ x: Math.min(from.x, p.x), y: Math.min(from.y, p.y), w: Math.abs(p.x - from.x), h: Math.abs(p.y - from.y) });
             }}
             onMouseUp={endMarquee}
-            onMouseLeave={endMarquee}
+            onMouseLeave={() => { endMarquee(); setCursorGhost(null); }}
             onContextMenu={(e) => {
               // Clic derecho: menú propio con lo seleccionado (el elemento pulsado ya se eligió al pulsar)
               e.evt.preventDefault();
