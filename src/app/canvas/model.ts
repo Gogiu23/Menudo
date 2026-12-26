@@ -179,7 +179,7 @@ export type TilesEl = Base & { type: "tiles"; fill: string; k: number };
 export type LineEl = Base & { type: "line"; fill: string; thickness: number; dash: boolean };
 // Formas y objetos vectoriales. Las rellenas usan una caja de 100×100; los objetos (stroke) son iconos de línea en una de 24×24.
 // El color del elemento (`fill`) es el relleno o el trazo.
-export type ShapeKind = "triangle" | "diamond" | "hexagon" | "star" | "heart" | "arrow" | "bubble" | "cross" | "ring" | "coffee" | "wine" | "utensils" | "leaf" | "flame";
+export type ShapeKind = "triangle" | "diamond" | "hexagon" | "star" | "heart" | "arrow" | "bubble" | "cross" | "ring" | "coffee" | "wine" | "utensils" | "leaf" | "flame" | "wifi" | "cup" | "gym" | "phone";
 export const SHAPES: Record<ShapeKind, { label: string; hint: string; d: string; vb: number; stroke: boolean }> = {
   triangle: { label: "Triangolo", hint: "Punta verso l'alto", vb: 100, stroke: false, d: "M50 8 L94 88 H6 Z" },
   diamond: { label: "Rombo", hint: "Per separatori e decorazioni", vb: 100, stroke: false, d: "M50 4 L96 50 L50 96 L4 50 Z" },
@@ -195,6 +195,10 @@ export const SHAPES: Record<ShapeKind, { label: string; hint: string; d: string;
   utensils: { label: "Posate", hint: "Forchetta e coltello", vb: 24, stroke: true, d: "M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2 M7 2v20 M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7" },
   leaf: { label: "Foglia", hint: "Piatti vegetariani", vb: 24, stroke: true, d: "M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12" },
   flame: { label: "Piccante", hint: "Fiamma", vb: 24, stroke: true, d: "M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z" },
+  wifi: { label: "Wi-Fi", hint: "Rete e password", vb: 24, stroke: true, d: "M2 8.8a15 15 0 0 1 20 0 M5.2 12.6a10.2 10.2 0 0 1 13.6 0 M8.6 16.3a5.2 5.2 0 0 1 6.8 0 M12 19.5a.4.4 0 1 0 .01 0Z M12 19.9h.01" },
+  cup: { label: "Colazione", hint: "Tazza con manico", vb: 24, stroke: true, d: "M8 2.5V5 M12 2.5V5 M5 8.5h10a1 1 0 0 1 1 1V16a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V9.5a1 1 0 0 1 1-1Z M16 10.5h1.8a2.7 2.7 0 0 1 0 5.4H16" },
+  gym: { label: "Palestra", hint: "Manubrio", vb: 24, stroke: true, d: "M2.5 9.5v5 M6.5 6v12 M17.5 6v12 M21.5 9.5v5 M6.5 12h11" },
+  phone: { label: "Telefono", hint: "Cornetta", vb: 24, stroke: true, d: "M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92Z" },
 };
 export type ShapeEl = Base & { type: "shape"; kind: ShapeKind; fill: string };
 export type El = TextEl | RectEl | ImageEl | TilesEl | LineEl | ShapeEl;
