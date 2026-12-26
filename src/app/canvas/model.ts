@@ -5,7 +5,8 @@
 export type BasePaper = "A2" | "A3" | "A4" | "A5" | "A6" | "M27" | "M19" | "IG1" | "IG45" | "IGS" | "TV";
 // Girado 90° (vertical ↔ horizontal): la misma clave con «r» al final («A4r» es el A4 apaisado). Así todo lo que lee las
 // medidas del papel (exportar, miniaturas, el editor simple, ajustar el diseño) sirve igual para la hoja girada
-export type Paper = BasePaper | `${BasePaper}r`;
+// Personalizado: ancho × alto en mm («130x100»)
+export type Paper = BasePaper | `${BasePaper}r` | `${number}x${number}`;
 const PX_MM = 25.4 / 96;
 const BASE: Record<BasePaper, { w: number; h: number; px?: [number, number] }> = {
   A2: { w: 420, h: 594 },
@@ -21,19 +22,44 @@ const BASE: Record<BasePaper, { w: number; h: number; px?: [number, number] }> =
   TV: { w: 1920 * PX_MM, h: 1080 * PX_MM, px: [1920, 1080] }, // pantalla o televisor 16:9 (menú digital)
 };
 export const BASES = Object.keys(BASE) as BasePaper[];
-export const PAPERS = Object.fromEntries(
-  BASES.flatMap((b) => [[b, { w: BASE[b].w, h: BASE[b].h }], [`${b}r`, { w: BASE[b].h, h: BASE[b].w }]]),
-) as Record<Paper, { w: number; h: number }>;
+// Medidas (en mm) de cada papel. Los personalizados no están en la lista: su clave ya dice lo que miden («130x100») y se
+// calculan al pedirlos, así PAPERS[p] y «p in PAPERS» sirven igual para todos (Object.keys solo da los fijos)
+const CUSTOM = /^(\d+(?:\.\d)?)x(\d+(?:\.\d)?)$/;
+export const CUSTOM_MIN = 30;
+export const CUSTOM_MAX = 600;
+const customSize = (p: string | symbol) => {
+  const c = typeof p === "string" ? CUSTOM.exec(p) : null;
+  const [w, h] = c ? [Number(c[1]), Number(c[2])] : [0, 0];
+  return Math.min(w, h) >= CUSTOM_MIN && Math.max(w, h) <= CUSTOM_MAX ? { w, h } : undefined;
+};
+export const PAPERS = new Proxy(
+  Object.fromEntries(
+    BASES.flatMap((b) => [[b, { w: BASE[b].w, h: BASE[b].h }], [`${b}r`, { w: BASE[b].h, h: BASE[b].w }]]),
+  ) as Record<Paper, { w: number; h: number }>,
+  {
+    get: (t, p) => Reflect.get(t, p) ?? customSize(p),
+    has: (t, p) => Reflect.has(t, p) || !!customSize(p),
+  },
+);
+export const isCustom = (p: Paper) => CUSTOM.test(p);
+// El papel de w × h mm (con un decimal); si es la medida de uno de imprenta, ese (así conserva su nombre). null: fuera de límites
+export function paperOf(w: number, h: number): Paper | null {
+  const [a, b] = [Math.round(w * 10) / 10, Math.round(h * 10) / 10];
+  const known = (Object.keys(PAPERS) as Paper[]).find((p) => !isDigital(p) && !isMinuta(p) && PAPERS[p].w === a && PAPERS[p].h === b);
+  const key = `${a}x${b}` as Paper;
+  return known ?? (key in PAPERS ? key : null);
+}
 export const basePaper = (p: Paper) => (p.endsWith("r") ? p.slice(0, -1) : p) as BasePaper;
 export const isRotated = (p: Paper) => p.endsWith("r");
-export const rotated = (p: Paper): Paper => (isRotated(p) ? basePaper(p) : (`${p}r` as Paper));
+export const rotated = (p: Paper): Paper =>
+  isCustom(p) ? `${PAPERS[p].h}x${PAPERS[p].w}` : (isRotated(p) ? basePaper(p) : (`${p}r` as Paper));
 export const isLandscape = (p: Paper) => PAPERS[p].w > PAPERS[p].h;
 export const isSquare = (p: Paper) => Math.abs(PAPERS[p].w - PAPERS[p].h) < 0.01;
 export const isMinuta = (p: Paper) => basePaper(p) === "M27" || basePaper(p) === "M19";
-export const isDigital = (p: Paper) => !!BASE[basePaper(p)].px;
+export const isDigital = (p: Paper) => !!BASE[basePaper(p)]?.px;
 // Píxeles exactos de un formato digital (ya girado si toca); null en los de imprenta
 export const pxSize = (p: Paper): [number, number] | null => {
-  const px = BASE[basePaper(p)].px;
+  const px = BASE[basePaper(p)]?.px;
   return px ? (isRotated(p) ? [px[1], px[0]] : px) : null;
 };
 const NAMES: Partial<Record<BasePaper, string>> = {
@@ -45,7 +71,8 @@ const NAMES: Partial<Record<BasePaper, string>> = {
   TV: "Schermo 16:9",
 };
 // Nombre del formato (sin la orientación): «A4», «Minuta 27 × 9,5 cm», «Storia 9:16»…
-export const paperName = (p: Paper) => NAMES[basePaper(p)] ?? basePaper(p);
+const cm = (mm: number) => String(Math.round(mm * 10) / 100).replace(".", ",");
+export const paperName = (p: Paper) => (isCustom(p) ? `${cm(PAPERS[p].w)} × ${cm(PAPERS[p].h)} cm` : (NAMES[basePaper(p)] ?? basePaper(p)));
 // Las minutas se diseñan al 70 % (como en el editor simple): la página «de diseño» es 1/0,7 más grande y luego se encoge, así el
 // texto y los márgenes guardan la proporción de una carta normal. Las demás se diseñan en A4 y se escalan al papel.
 export const MINUTA_SCALE = 0.7;
@@ -270,6 +297,17 @@ export function sheetFor(paper: Paper, copies: Copies) {
     const a4 = PAPERS[name];
     const [cols, rows] = land ? [1, copies] : [copies, 1];
     return { name, landscape: land, w: a4.w, h: a4.h, cols, rows, ox: (a4.w - cols * w) / 2, oy: (a4.h - rows * h) / 2 };
+  }
+  // Personalizado: una copia, en su propia medida; varias, juntas y centradas en un A4 (de pie o tumbado) si caben
+  if (isCustom(paper)) {
+    if (copies === 1) return { name: paper, landscape: land, w, h, cols: 1, rows: 1, ox: 0, oy: 0 };
+    for (const [cols, rows] of copies === 2 ? [[1, 2], [2, 1]] : [[2, 2]])
+      for (const name of ["A4", "A4r"] as const) {
+        const a4 = PAPERS[name];
+        const [ox, oy] = [(a4.w - cols * w) / 2, (a4.h - rows * h) / 2];
+        if (ox >= 0 && oy >= 0) return { name, landscape: name === "A4r", w: a4.w, h: a4.h, cols, rows, ox, oy };
+      }
+    return null;
   }
   // A: 2 copias en el folio del tamaño siguiente, girado (de pie → tumbado y al revés); 4, dos tamaños más y como la página
   const j = SIZES.indexOf(basePaper(paper)) + (copies === 1 ? 0 : copies === 2 ? 1 : 2);

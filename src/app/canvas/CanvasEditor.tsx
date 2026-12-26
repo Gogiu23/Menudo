@@ -10,7 +10,7 @@ import type Konva from "konva";
    Fase 2: panel de propiedades completo y panel de capas (orden, ocultar, bloquear, duplicar).
    Todas las medidas del modelo están en mm; el Stage se escala para mostrarlas. */
 
-import { common, Copies, COPIES, COPY_NAMES, El, FONTS, FontKey, fontFamily, type FreeDoc, type Link as MenuLink, fontStyleOf, fillGrad, type Fade, type FadeDir, fadeLine, Grad, gradEnd, gradPoints, TRANSPARENT, LEGACY_WHITE, newText, PALETTE, PAPER_WHITE, PAPERS, Paper, type Mark, BASES, basePaper, isDigital, isLandscape, isMinuta, isSquare, paperName, pxSize, rotated, SHAPES, ShapeKind, sheetFor, strokeGrad, tilePattern, tileScale, uid } from "./model";
+import { common, Copies, COPIES, COPY_NAMES, El, FONTS, FontKey, fontFamily, type FreeDoc, type Link as MenuLink, fontStyleOf, fillGrad, type Fade, type FadeDir, fadeLine, Grad, gradEnd, gradPoints, TRANSPARENT, LEGACY_WHITE, newText, PALETTE, PAPER_WHITE, PAPERS, Paper, type Mark, BASES, basePaper, isCustom, isDigital, isLandscape, isMinuta, paperOf, CUSTOM_MIN, CUSTOM_MAX, isSquare, paperName, pxSize, rotated, SHAPES, ShapeKind, sheetFor, strokeGrad, tilePattern, tileScale, uid } from "./model";
 import { designs, parts, type Design, type Part } from "./archive";
 import { readClip, writeClip } from "./clipboard";
 import { adaptPages, fitPage, pageKind, type MenuTemplates } from "./fit";
@@ -351,9 +351,9 @@ const MAX_HISTORY = 100;
 const THEME_KEY = "menudo:theme"; // el mismo que el editor principal
 type History = { past: El[][][]; pages: El[][]; future: El[][][] }; // cada paso del historial guarda todas las páginas
 // El título de arranque ocupa el ancho de la página menos márgenes (170 mm en A4; en una minuta de 95 mm, 75)
-const starter = (w = 210): El[] => {
+const starter = (w = 210, h = 297): El[] => {
   const pad = Math.min(20, w * 0.1);
-  return [newText({ x: pad, y: 20, width: w - 2 * pad, height: 20, text: "Menù", fontSize: 14, fontFamily: "display" })];
+  return [newText({ x: pad, y: Math.min(20, h * 0.2), width: w - 2 * pad, height: Math.min(20, h * 0.3), text: "Menù", fontSize: Math.min(14, h * 0.2), fontFamily: "display" })];
 };
 const isStarter = (pages: El[][]) => pages.length === 1 && pages[0].length === 1 && pages[0][0].type === "text" && pages[0][0].text === "Menù";
 
@@ -498,6 +498,40 @@ function SheetIcon({ paper, copies, px = 26 }: { paper: Paper; copies: Copies; p
     </svg>
   );
 }
+// Medida libre: se escribe y se aplica con el botón o Intro (no en cada tecla: al teclear «130» pasaría por 1 y 13 mm)
+function CustomSize({ paper, onPick, tr }: { paper: Paper; onPick: (p: Paper) => void; tr: Tr }) {
+  const [wText, setW] = useState(() => String(Math.round(PAPERS[paper].w * 10) / 10));
+  const [hText, setH] = useState(() => String(Math.round(PAPERS[paper].h * 10) / 10));
+  const num = (s: string) => (s.trim() ? Number(s.replace(",", ".")) : NaN);
+  const next = paperOf(num(wText), num(hText));
+  const apply = () => next && onPick(next);
+  const field = (label: string, value: string, set: (v: string) => void) => (
+    <label className="min-w-0 flex-1 text-[13px] font-semibold">
+      {label}
+      <input type="text" inputMode="decimal" className={`${input} mt-1 text-center tabular-nums`} value={value} maxLength={6} aria-invalid={!next}
+        onChange={(e) => set(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter") return;
+          e.preventDefault();
+          apply();
+        }} />
+    </label>
+  );
+  return (
+    <fieldset>
+      <legend className="mb-1.5 text-sm font-semibold">{tr("Misura personalizzata")}</legend>
+      <div className="flex items-end gap-2">
+        {field(tr("Larghezza (mm)"), wText, setW)}
+        <span aria-hidden className="pb-2.5 text-ink/50">×</span>
+        {field(tr("Altezza (mm)"), hText, setH)}
+      </div>
+      <button type="button" className={`${secondary} mt-2 w-full justify-center`} disabled={!next || next === paper} onClick={apply}>{tr("Applica")}</button>
+      <p className={`mt-2 text-sm ${next ? "text-ink/65" : "text-red-600"}`}>
+        {next ? (isCustom(paper) ? tr("In stampa scegli la stessa misura di carta e la scala 100 %.") : tr("Per cartoncini, biglietti ed etichette: 10 mm = 1 cm.")) : `${tr("Ogni lato, in mm:")} ${CUSTOM_MIN}–${CUSTOM_MAX}.`}
+      </p>
+    </fieldset>
+  );
+}
 // Tamaño del dibujo de cada papel A en su pastilla: más grande cuanto mayor es el papel
 const PAPER_PX: Partial<Record<string, number>> = { A6: 13, A5: 15, A4: 18, A3: 22, A2: 26 };
 // Formatos digitales: tamaño del dibujo de su pastilla
@@ -634,7 +668,7 @@ export default function CanvasEditor() {
     else if (isMinuta(paper) || isDigital(p)) setCopies(1);
     if (isStarter(hist.pages)) {
       fitBase.current = null;
-      return setPages(() => [starter(PAPERS[p].w)]);
+      return setPages(() => [starter(PAPERS[p].w, PAPERS[p].h)]);
     }
     const base = fitBase.current && fitBase.current.result === hist.pages ? fitBase.current : { paper, pages: hist.pages, result: hist.pages };
     const apply = (next: El[][]) => {
@@ -2321,6 +2355,7 @@ export default function CanvasEditor() {
               })}
             </div>
           </fieldset>
+          <CustomSize key={paper} paper={paper} onPick={changePaper} tr={tr} />
           <fieldset>
             <legend className="mb-1.5 text-sm font-semibold">{tr("Minute")}</legend>
             <div className="flex flex-wrap gap-2">
@@ -2380,7 +2415,7 @@ export default function CanvasEditor() {
               <p className="text-sm">
                 {tr("Foglio:")} {paperName(sheet.name)} {tr(sheet.landscape ? "orizzontale" : "verticale")} ({sheet.w} × {sheet.h} mm)
                 <br />
-                <span className="font-semibold">{copies} × {tr(paperName(paper))}{isLandscape(paper) && !isMinuta(paper) ? ` ${tr("orizzontale")}` : ""}</span>
+                <span className="font-semibold">{copies} × {tr(paperName(paper))}{isLandscape(paper) && !isMinuta(paper) && !isCustom(paper) ? ` ${tr("orizzontale")}` : ""}</span>
               </p>
             </div>
           </fieldset>}
@@ -2516,7 +2551,7 @@ export default function CanvasEditor() {
             <button className={secondary} disabled={busy} onClick={exportPdf}><Icon d={ICONS.download} className="size-4" />PDF</button>
             <button className={secondary} disabled={busy} onClick={exportPng}><Icon d={ICONS.download} className="size-4" />PNG</button>
             <button className={secondary} disabled={busy} onClick={print}><Icon d={ICONS.print} className="size-4" />{tr("Stampa")}</button>
-            <button className={secondary} onClick={async () => { if (await askConfirm({ message: tr("Cancellare tutto e ricominciare?"), confirmLabel: tr("Cancella tutto"), danger: true })) { setPages(() => [starter(w)]); setProjTitle(""); setArchId(null); setNotes([]); setBg(PAPER_WHITE); setBgGrad(undefined); setDocId(uid()); goPage(0); } }}><Icon d={ICONS.reset} className="size-4" />{tr("Nuovo")}</button>
+            <button className={secondary} onClick={async () => { if (await askConfirm({ message: tr("Cancellare tutto e ricominciare?"), confirmLabel: tr("Cancella tutto"), danger: true })) { setPages(() => [starter(w, h)]); setProjTitle(""); setArchId(null); setNotes([]); setBg(PAPER_WHITE); setBgGrad(undefined); setDocId(uid()); goPage(0); } }}><Icon d={ICONS.reset} className="size-4" />{tr("Nuovo")}</button>
           </div>
           {exportError && <p role="alert" className="rounded-lg bg-sabbia px-3 py-2 text-sm font-semibold">{exportError}</p>}
           {saveError && <p role="alert" className="rounded-lg bg-sabbia px-3 py-2 text-sm font-semibold">{tr("Non c'è spazio per salvare: ci sono troppe immagini. Il lavoro non verrà ripristinato se ricarichi.")}</p>}

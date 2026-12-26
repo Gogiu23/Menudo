@@ -8,7 +8,7 @@ Editor tipo Canva basado en `react-konva`, junto al editor principal. Todas las 
 | `Gate.tsx` | Exige la sesión del editor principal (`menudo:session`); sin ella enlaza a «/». |
 | `CanvasEditor.tsx` | Interfaz: lienzo, panel, capas, historial, guardado, exportación. |
 | `ui.tsx` | Estilo: réplica de las piezas visuales de `Home.tsx` (botones, iconos, secciones plegables, marca). Si cambia el estilo del editor, cambia aquí también. |
-| `model.ts` | Papel (A2–A6, minutas, digitales; también girado), tipos de elemento, paleta, fuentes, copias por hoja. |
+| `model.ts` | Papel (A2–A6, minutas, digitales y medida libre «130x100» en mm; también girado), tipos de elemento, paleta, fuentes, copias por hoja. |
 | `richText.ts` | Texto con partes de otro estilo dentro de una caja (`marks`: rangos de caracteres con negrita, color, tamaño o letra propios) y su maquetación en renglones. |
 | `RichTextNode.ts` | Nodo de Konva (`RichText`) que dibuja esos textos; sin `runs` es un `Konva.Text` normal. |
 | `RichEditor.tsx` | Caja para escribir sobre la hoja (contentEditable): muestra los estilos y permite dar formato solo a lo seleccionado. |
