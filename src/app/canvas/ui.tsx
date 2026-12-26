@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { gradEnd, PALETTE, SHAPES, TRANSPARENT, type Grad, type ShapeKind } from "./model";
 import type { Tr } from "./i18n";
+import { ColorButton } from "./ColorPicker";
 
 export const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink";
 export const input = `w-full rounded-lg border border-transparent bg-laguna/20 px-3 py-2.5 text-base transition-[background-color,box-shadow,border-color] placeholder:text-ink/45 hover:bg-laguna/30 focus:border-mare focus:bg-surface focus:shadow-[0_0_0_4px_color-mix(in_oklab,var(--color-mare)_22%,transparent)] focus:outline-none md:py-2 md:text-[0.95em]`;
@@ -134,12 +135,12 @@ export function ColorRow({ value, onChange, tr, label, palette = PALETTE }: { va
           className={`glow glow-soft size-7 rounded-full ring-1 ring-laguna ring-offset-2 ring-offset-surface aria-pressed:ring-2 aria-pressed:ring-mare ${focus}`}
           style={{ background: c.hex }} onClick={() => onChange(c.hex)} />
       ))}
-      {/* Color libre: aro de arcoíris (indica «otro color») con el color actual dentro; el input nativo va encima, invisible */}
-      <label title={tr("Altro colore")} className="glow glow-soft size-7 cursor-pointer rounded-full p-[2.5px] ring-offset-2 ring-offset-surface focus-within:ring-2 focus-within:ring-mare"
+      {/* Color libre: aro de arcoíris (indica «otro color») con el color actual dentro; abre el selector propio */}
+      <ColorButton value={value} onChange={onChange} tr={tr} label={`${label}: ${tr("Altro colore")}`}
+        className={`glow glow-soft size-7 cursor-pointer rounded-full p-[2.5px] ring-offset-2 ring-offset-surface aria-expanded:ring-2 aria-expanded:ring-mare ${focus}`}
         style={{ background: "conic-gradient(#ff5f5f, #ffd24d, #7bd86b, #4dd4e8, #5b8cff, #c26bff, #ff5f5f)" }}>
         <span className="block size-full rounded-full ring-2 ring-surface" style={{ background: value }} />
-        <input type="color" aria-label={`${label}: ${tr("Altro colore")}`} className="absolute inset-0 size-full cursor-pointer opacity-0" value={/^#[0-9a-f]{6}$/i.test(value) ? value : "#000000"} onChange={(e) => onChange(e.target.value)} />
-      </label>
+      </ColorButton>
     </div>
   );
 }

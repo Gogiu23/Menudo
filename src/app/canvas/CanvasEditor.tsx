@@ -31,6 +31,7 @@ import { MAX_PAGES, readPdf, type PdfError } from "./pdfLoad";
 import { okLink, pullLinks, pushLinks } from "./menuLink";
 import { formatPrice } from "../price";
 import { FreeSvg } from "./FreeSvg";
+import { ColorButton, ColorDocContext } from "./ColorPicker";
 import "./RichTextNode";
 import { RichEditor, type RichHandle, type Sel } from "./RichEditor";
 import { applyMark, hasMarks, MARK_KEYS, runsOf, scaleMarks, stripMarks, styleAt, type RunStyle } from "./richText";
@@ -1859,11 +1860,10 @@ export default function CanvasEditor() {
             className="w-12 bg-transparent text-center text-sm tabular-nums outline-none" />
           <button type="button" className={`${barBtn} size-8`} aria-label={tr("Aumenta dimensione")} onClick={() => stepSize(0.5)}>+</button>
         </div>
-        <label title={tr("Colore")} className={`${barBtn} relative cursor-pointer`}>
+        <ColorButton value={tx.fill} onChange={(hex) => styleText({ fill: hex })} tr={tr} label={tr("Colore")} className={`${barBtn} relative cursor-pointer aria-expanded:bg-mare/15`}>
           <span aria-hidden className="text-[17px] font-bold leading-none">A</span>
           <span aria-hidden className="absolute bottom-1.5 left-2 right-2 h-1 rounded-full ring-1 ring-ink/20" style={{ background: tx.fill }} />
-          <input type="color" aria-label={tr("Colore")} value={/^#[0-9a-f]{6}$/i.test(tx.fill) ? tx.fill : "#000000"} onChange={(e) => styleText({ fill: e.target.value })} className="absolute inset-0 size-full cursor-pointer opacity-0" />
-        </label>
+        </ColorButton>
         <span aria-hidden className="mx-0.5 h-6 w-px shrink-0 bg-laguna" />
         <Tip label={tr("Grassetto")}><button type="button" aria-pressed={tx.bold} aria-label={tr("Grassetto")} className={`${barBtn} font-bold ${tx.bold ? barOn : ""}`} onClick={() => styleText({ bold: !tx.bold })}>B</button></Tip>
         <Tip label={tr("Corsivo")}><button type="button" aria-pressed={tx.italic} aria-label={tr("Corsivo")} className={`${barBtn} font-serif italic ${tx.italic ? barOn : ""}`} onClick={() => styleText({ italic: !tx.italic })}>I</button></Tip>
@@ -2466,9 +2466,27 @@ export default function CanvasEditor() {
   ];
   const active = sections.find((s) => s.id === panel) ?? sections[0];
   const editEl = els.find((x): x is Extract<El, { type: "text" }> => x.id === editing && x.type === "text");
+  // Colores del diseño (todas las páginas y la hoja) para el selector de color: el más usado primero
+  const docColors = (() => {
+    const n = new Map<string, number>();
+    const add = (c?: string) => {
+      if (c && /^#[0-9a-f]{6}$/i.test(c)) n.set(c.toLowerCase(), (n.get(c.toLowerCase()) ?? 0) + 1);
+    };
+    add(bg);
+    add(bgGrad?.to);
+    for (const pg of hist.pages)
+      for (const e of pg) {
+        if ("fill" in e) add(e.fill);
+        add(e.grad?.to);
+        add(e.inner);
+        if (e.type === "rect") add(e.stroke);
+        if (e.type === "text") e.marks?.forEach((m) => add(m.fill));
+      }
+    return [...n].sort((a, b) => b[1] - a[1]).map(([c]) => c);
+  })();
 
   return (
-    <>
+    <ColorDocContext.Provider value={docColors}>
     {/* Medidas explícitas: los nombres A2 y A1 no son tamaños de página válidos en CSS */}
     <style>{`@page { size: ${sheet.w}mm ${sheet.h}mm; margin: 0; }`}</style>
     {/* overflow-hidden: los paneles ocultos (desplazados fuera de la ventana para animarlos) no deben crear scroll */}
@@ -2822,6 +2840,6 @@ export default function CanvasEditor() {
         </div>
       ))}
     </div>
-    </>
+    </ColorDocContext.Provider>
   );
 }

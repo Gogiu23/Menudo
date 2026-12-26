@@ -270,7 +270,7 @@ export function RichEditor({ ref: handle, preview = null, el, zoom, version, sel
   useEffect(() => {
     const down = (e: PointerEvent) => {
       const t = e.target as Element;
-      if (ref.current?.contains(t) || t.closest?.("[data-text-bar], [data-font-pop], [data-text-menu]")) return;
+      if (ref.current?.contains(t) || t.closest?.("[data-text-bar], [data-font-pop], [data-text-menu], [data-color-pop]")) return;
       onDone();
     };
     document.addEventListener("pointerdown", down, true);
@@ -286,7 +286,7 @@ export function RichEditor({ ref: handle, preview = null, el, zoom, version, sel
       }}
       onBlur={(e) => {
         const to = e.relatedTarget as Element | null;
-        if (to && !to.closest("[data-text-bar], [data-font-pop], [data-text-menu]")) onDone(); // con el tabulador, a otro sitio
+        if (to && !to.closest("[data-text-bar], [data-font-pop], [data-text-menu], [data-color-pop]")) onDone(); // con el tabulador, a otro sitio
       }}
       onKeyDown={(e) => {
         if (onKey?.(e, current(ref.current!) ?? { a: 0, b: 0 })) return e.preventDefault();
