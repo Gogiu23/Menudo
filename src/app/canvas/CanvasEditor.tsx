@@ -32,6 +32,7 @@ import { okLink, pullLinks, pushLinks } from "./menuLink";
 import { formatPrice } from "../price";
 import { FreeSvg } from "./FreeSvg";
 import { ColorButton, ColorDocContext } from "./ColorPicker";
+import { NotesDock, okNotes, type Note } from "./Notes";
 import "./RichTextNode";
 import { RichEditor, type RichHandle, type Sel } from "./RichEditor";
 import { applyMark, hasMarks, MARK_KEYS, runsOf, scaleMarks, stripMarks, styleAt, type RunStyle } from "./richText";
@@ -374,13 +375,15 @@ function load() {
   let docId = "";
   let title = ""; // título del proyecto: lo pone el usuario en la cabecera; la página principal lo muestra
   let archId: string | null = null; // su entrada en el archivo, si ya se guardó o se abrió desde allí
+  let notes: Note[] = []; // notas del proyecto (panel de abajo a la derecha)
   try {
     const r = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null");
     if (typeof r?.docId === "string") docId = r.docId;
     if (typeof r?.title === "string") title = r.title.slice(0, 80);
     if (typeof r?.archId === "string") archId = r.archId;
+    notes = okNotes(r?.notes);
   } catch {}
-  return { ...l, docId: docId || uid(), title, archId, pages: pullLinks(l.pages, readMenuRaw(), formatPrice) };
+  return { ...l, docId: docId || uid(), title, archId, notes, pages: pullLinks(l.pages, readMenuRaw(), formatPrice) };
 }
 const menuFreeOf = (m: Record<string, unknown> | null) => {
   const f = m?.free as FreeDoc | undefined;
@@ -779,6 +782,7 @@ export default function CanvasEditor() {
   // Entrada del archivo que corresponde a este proyecto (al guardarlo o abrirlo desde el archivo): guardar otra vez la
   // sustituye sin preguntar; otra con el mismo nombre sí pregunta. savedFlash: «Salvato» un momento en el botón
   const [archId, setArchId] = useState<string | null>(init.archId);
+  const [notes, setNotes] = useState<Note[]>(init.notes);
   const [savedFlash, setSavedFlash] = useState(false);
   const [archiveMsg, setArchiveMsg] = useState("");
   const { w, h } = PAPERS[paper];
@@ -906,14 +910,14 @@ export default function CanvasEditor() {
         // Si la carta dibuja este documento, se le pasa el diseño al día
         if (menuFreeOf(raw)?.docId === docId) menu = { ...(menu ?? raw), free: { docId, paper, pages, bg, bgGrad, at: Date.now() } satisfies FreeDoc };
         if (menu) localStorage.setItem(MENU_KEY, JSON.stringify(menu));
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({ paper, copies, pages, tables, bg, bgGrad, docId, title: projTitle, archId }));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ paper, copies, pages, tables, bg, bgGrad, docId, title: projTitle, archId, notes }));
         setSaveError(false);
       } catch {
         setSaveError(true); // normalmente: demasiadas imágenes para el límite del navegador
       }
     }, 400);
     return () => clearTimeout(t);
-  }, [paper, copies, hist.pages, tables, bg, bgGrad, docId, projTitle, archId]);
+  }, [paper, copies, hist.pages, tables, bg, bgGrad, docId, projTitle, archId, notes]);
 
   // `merge`: ediciones desde el panel (escribir, deslizadores) que deben deshacerse de una vez
   // Último ajuste de estilo por tipo de elemento (color del texto, de la forma…): se anota al editar y se aplica a los nuevos
@@ -1452,7 +1456,7 @@ export default function CanvasEditor() {
       // Solo desde manejadores de eventos (botón, Ctrl+S), nunca durante el render
       // eslint-disable-next-line react-hooks/purity
       const savedAt = Date.now();
-      await designs.save({ id, name, savedAt, doc: { paper, copies, pages: hist.pages, tables, bg, bgGrad } });
+      await designs.save({ id, name, savedAt, doc: { paper, copies, pages: hist.pages, tables, bg, bgGrad, notes } });
       setArchId(id);
       if (!projTitle.trim()) setProjTitle(name);
       setArchiveMsg(lang === "es" ? `Guardado «${name}».` : `Salvato «${name}».`);
@@ -1473,6 +1477,7 @@ export default function CanvasEditor() {
     setPages(() => cleanPages(d.doc.pages));
     setDocId(uid());
     setArchId(d.id);
+    setNotes(okNotes(d.doc.notes));
     setProjTitle(d.name);
     goPage(0);
     setArchiveMsg(lang === "es" ? `Abierto «${d.name}».` : `Aperto «${d.name}».`);
@@ -1515,6 +1520,7 @@ export default function CanvasEditor() {
       setDocId(uid());
       setProjTitle("");
       setArchId(null);
+      setNotes([]);
       goPage(0);
       setArchiveMsg(saved ? tr("Il design precedente è nell'archivio.") : tr("Nuovo progetto in bianco."));
       if (andImport) importMenu("A4", true);
@@ -1529,7 +1535,7 @@ export default function CanvasEditor() {
           // Nombre: el texto más grande (normalmente el título); a igual tamaño, el primero
           const title = hist.pages.flat().reduce<Extract<El, { type: "text" }> | null>((best, e) => (e.type === "text" && e.text.trim() && (!best || e.fontSize > best.fontSize) ? e : best), null);
           const name = (projTitle.trim() || title?.text.trim().split("\n")[0] || tr("Senza nome")).slice(0, 40);
-          await designs.save({ id: uid(), name, savedAt: Date.now(), doc: { paper, copies, pages: hist.pages, tables, bg, bgGrad } });
+          await designs.save({ id: uid(), name, savedAt: Date.now(), doc: { paper, copies, pages: hist.pages, tables, bg, bgGrad, notes } });
           saved = true;
         } else saved = true; // ya estaba guardado
         await refreshSaved();
@@ -2510,7 +2516,7 @@ export default function CanvasEditor() {
             <button className={secondary} disabled={busy} onClick={exportPdf}><Icon d={ICONS.download} className="size-4" />PDF</button>
             <button className={secondary} disabled={busy} onClick={exportPng}><Icon d={ICONS.download} className="size-4" />PNG</button>
             <button className={secondary} disabled={busy} onClick={print}><Icon d={ICONS.print} className="size-4" />{tr("Stampa")}</button>
-            <button className={secondary} onClick={async () => { if (await askConfirm({ message: tr("Cancellare tutto e ricominciare?"), confirmLabel: tr("Cancella tutto"), danger: true })) { setPages(() => [starter(w)]); setProjTitle(""); setArchId(null); setBg(PAPER_WHITE); setBgGrad(undefined); setDocId(uid()); goPage(0); } }}><Icon d={ICONS.reset} className="size-4" />{tr("Nuovo")}</button>
+            <button className={secondary} onClick={async () => { if (await askConfirm({ message: tr("Cancellare tutto e ricominciare?"), confirmLabel: tr("Cancella tutto"), danger: true })) { setPages(() => [starter(w)]); setProjTitle(""); setArchId(null); setNotes([]); setBg(PAPER_WHITE); setBgGrad(undefined); setDocId(uid()); goPage(0); } }}><Icon d={ICONS.reset} className="size-4" />{tr("Nuovo")}</button>
           </div>
           {exportError && <p role="alert" className="rounded-lg bg-sabbia px-3 py-2 text-sm font-semibold">{exportError}</p>}
           {saveError && <p role="alert" className="rounded-lg bg-sabbia px-3 py-2 text-sm font-semibold">{tr("Non c'è spazio per salvare: ci sono troppe immagini. Il lavoro non verrà ripristinato se ricarichi.")}</p>}
@@ -2663,6 +2669,10 @@ export default function CanvasEditor() {
         ))}
       </aside>
 
+      {sels.length === 0 && !editing && (
+        // Notas y comentarios: solo con nada seleccionado (entonces no hay panel derecho), abajo a la derecha
+        <NotesDock notes={notes} onChange={setNotes} tr={tr} lang={lang} className={`${tab === "canvas" ? "" : "max-md:hidden"} bottom-24 right-4 md:bottom-6 md:right-8`} />
+      )}
       <main ref={wrap} style={canvasBg} className={`canvas-drift ${tab === "canvas" ? "block" : "hidden"} canvas min-w-0 flex-1 overflow-auto px-4 pb-40 md:pointer-events-auto md:fixed md:inset-0 md:z-0 md:block md:pt-[116px] md:pr-6 md:pb-6 md:pl-[372px] lg:pr-[316px] lg:pl-[388px]`}>
         {/* sticky dentro de la zona que se desplaza (no fixed): las bolas quedan dentro de su caja, como en el editor principal */}
         <div className="pointer-events-none sticky top-1/2 z-20 -mb-5 h-0">

@@ -1,8 +1,9 @@
 import type { Copies, El, Grad, Paper } from "./model";
+import type { Note } from "./Notes";
 
 /* Archivo de diseños con nombre, en IndexedDB (las imágenes no caben en localStorage). */
 
-export type Doc = { paper: Paper; copies: Copies; pages: El[][]; tables: string[]; bg?: string; bgGrad?: Grad }; // bg: color de la hoja (#rrggbb) y bgGrad su degradado; los diseños antiguos no los traen
+export type Doc = { paper: Paper; copies: Copies; pages: El[][]; tables: string[]; bg?: string; bgGrad?: Grad; notes?: Note[] }; // bg: color de la hoja (#rrggbb) y bgGrad su degradado; los diseños antiguos no los traen
 export type Design = { id: string; name: string; savedAt: number; doc: Doc };
 // Complemento: varias formas (y textos…) juntas, con su esquina superior izquierda en (0, 0); w y h son lo que ocupan en mm
 export type Part = { id: string; name: string; savedAt: number; w: number; h: number; els: El[] };

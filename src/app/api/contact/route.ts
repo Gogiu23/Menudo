@@ -30,7 +30,10 @@ export async function POST(req: NextRequest) {
   const name = clean(body.name, 100).replace(/[\r\n]+/g, " ");
   const email = clean(body.email, 200);
   const message = clean(body.message, 5000);
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || message.length < 5) return Response.json({ error: "bad" }, { status: 400 });
+  // Comentarios desde el editor («Scrivi allo sviluppatore»): el correo de quien escribe es opcional
+  const editor = body.source === "editor";
+  const mailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  if ((!mailOk && !(editor && !email)) || message.length < 5) return Response.json({ error: "bad" }, { status: 400 });
 
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "?";
   const now = Date.now();
@@ -45,9 +48,11 @@ export async function POST(req: NextRequest) {
     body: JSON.stringify({
       from: FROM,
       to: [TO],
-      reply_to: email,
-      subject: `Menudo · ${name || email}`,
-      text: `${message}\n\n— ${name || "(sin nombre)"} <${email}>`,
+      ...(mailOk ? { reply_to: email } : {}),
+      subject: editor ? `Menudo · Comentario desde el editor${email ? ` (${email})` : ""}` : `Menudo · ${name || email}`,
+      text: editor
+        ? `${message}\n\n— ${email || "(sin correo de respuesta)"} · ${new Date().toISOString()} · ${req.headers.get("user-agent")?.slice(0, 200) ?? ""}`
+        : `${message}\n\n— ${name || "(sin nombre)"} <${email}>`,
     }),
   });
   if (!r.ok) return Response.json({ error: "upstream" }, { status: 502 });
