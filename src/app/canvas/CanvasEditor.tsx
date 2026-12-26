@@ -375,6 +375,31 @@ function shrink(src: string, maxPx: number, png: boolean): Promise<{ src: string
 }
 
 const DPI = 300;
+// Al imprimir basta con menos: en papel apenas se nota y la impresora recibe la mitad de datos
+// (con 300 ppp algunas impresoras PCL 6 se quedaban sin memoria: «PCL XL error · JPEG · MissingData»)
+const PRINT_DPI = 200;
+// Altura de cada franja en que se parte la hoja al imprimir: la impresora lee varias imágenes pequeñas en vez de una enorme
+const PRINT_BAND = 512;
+type Band = { src: string; top: number; height: number }; // top y height en fracción de la hoja (0-1)
+
+// Parte la imagen de la hoja en franjas horizontales. Cada una se alarga 1 px por debajo y la
+// siguiente la tapa, para que al imprimir no aparezcan rayas blancas entre ellas
+async function toBands(url: string): Promise<Band[]> {
+  const im = new window.Image();
+  im.src = url;
+  await im.decode();
+  const W = im.naturalWidth, H = im.naturalHeight;
+  const out: Band[] = [];
+  for (let y = 0; y < H; y += PRINT_BAND) {
+    const bh = Math.min(PRINT_BAND + 1, H - y);
+    const c = document.createElement("canvas");
+    c.width = W;
+    c.height = bh;
+    c.getContext("2d")!.drawImage(im, 0, y, W, bh, 0, 0, W, bh);
+    out.push({ src: c.toDataURL("image/png"), top: y / H, height: bh / H });
+  }
+  return out;
+}
 const MAX_PIXELS = 16_000_000; // por encima, iOS Safari y otros navegadores móviles se quedan sin memoria de canvas
 const MM_PER_INCH = 25.4;
 
@@ -700,7 +725,7 @@ export default function CanvasEditor() {
   const stageRef = useRef<Konva.Stage>(null);
   const [busy, setBusy] = useState(false);
   const [exportError, setExportError] = useState("");
-  const [printSrcs, setPrintSrcs] = useState<string[]>([]);
+  const [printSrcs, setPrintSrcs] = useState<Band[][]>([]);
   const [importMsg, setImportMsg] = useState("");
   const [saved, setSaved] = useState<Design[]>([]);
   const [partList, setPartList] = useState<Part[]>([]); // biblioteca de complementos (global: vale para todos los proyectos)
@@ -1197,23 +1222,23 @@ export default function CanvasEditor() {
   };
 
   // Dibuja la hoja entera a ~300 ppp (menos si superaría el límite de píxeles) sin las maniglie
-  const render = (n: number) => {
+  const render = (n: number, dpiMax = DPI) => {
     const stage = stageRef.current!;
     const tr = trRef.current!;
     // Formatos digitales: los píxeles exactos del formato (1080 × 1920…), no 300 ppp
     const px = pxSize(paper);
-    const targetW = px ? px[0] : (w / MM_PER_INCH) * DPI;
-    const targetH = px ? px[1] : (h / MM_PER_INCH) * DPI;
+    const targetW = px ? px[0] : (w / MM_PER_INCH) * dpiMax;
+    const targetH = px ? px[1] : (h / MM_PER_INCH) * dpiMax;
     const k = px ? 1 : Math.min(1, Math.sqrt(MAX_PIXELS / (targetW * targetH * n))); // n copias = n veces los píxeles
     tr.visible(false);
     try {
-      return { url: stage.toDataURL({ pixelRatio: (targetW * k) / (w * zoom), mimeType: "image/png" }), dpi: Math.round(DPI * k) };
+      return { url: stage.toDataURL({ pixelRatio: (targetW * k) / (w * zoom), mimeType: "image/png" }), dpi: Math.round(dpiMax * k) };
     } finally {
       tr.visible(true);
     }
   };
   // La hoja lista para imprimir: la carta repetida en el folio (una sola imagen con 1 copia)
-  const compose = async () => {
+  const compose = async (dpiMax = DPI) => {
     const n = sheet.cols * sheet.rows;
     // Con números de mesa, cada copia se dibuja por separado cambiando el texto de esos nodos (y se restaura después)
     const nodes = stageRef.current!.find(".table-number") as Konva.Text[];
@@ -1227,7 +1252,7 @@ export default function CanvasEditor() {
             t.text(tables[c] ?? "");
             t.opacity(1);
           });
-          const r = render(n);
+          const r = render(n, dpiMax);
           urls.push(r.url);
           dpi = r.dpi;
         }
@@ -1238,7 +1263,7 @@ export default function CanvasEditor() {
         });
       }
     } else {
-      const r = render(n);
+      const r = render(n, dpiMax);
       urls.push(r.url);
       dpi = r.dpi;
     }
@@ -1532,13 +1557,14 @@ export default function CanvasEditor() {
   };
   const print = () =>
     run(async () => {
-      const urls = (await eachPage(compose)).map((c) => c.url);
-      await Promise.all(urls.map(async (u) => {
+      const urls = (await eachPage(() => compose(PRINT_DPI))).map((c) => c.url);
+      const pages = await Promise.all(urls.map(toBands));
+      await Promise.all(pages.flat().map(async (b) => {
         const im = new window.Image();
-        im.src = u;
+        im.src = b.src;
         await im.decode();
       }));
-      setPrintSrcs(urls);
+      setPrintSrcs(pages);
       await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
       window.print();
     });
@@ -2787,9 +2813,13 @@ export default function CanvasEditor() {
     </div>
     {/* Solo al imprimir: la hoja renderizada a alta resolución, a tamaño real */}
     <div className="hidden print:block">
-      {printSrcs.map((src, i) => (
-        // eslint-disable-next-line @next/next/no-img-element -- data URL local, no hay nada que optimizar
-        <img key={i} src={src} alt="" className={i < printSrcs.length - 1 ? "break-after-page" : ""} style={{ width: `${sheet.w}mm`, height: `${sheet.h}mm`, display: "block" }} />
+      {printSrcs.map((bands, i) => (
+        <div key={i} className={`relative overflow-hidden ${i < printSrcs.length - 1 ? "break-after-page" : ""}`} style={{ width: `${sheet.w}mm`, height: `${sheet.h}mm` }}>
+          {bands.map((b, j) => (
+            // eslint-disable-next-line @next/next/no-img-element -- data URL local, no hay nada que optimizar
+            <img key={j} src={b.src} alt="" className="absolute left-0 block w-full" style={{ top: `${b.top * sheet.h}mm`, height: `${b.height * sheet.h}mm` }} />
+          ))}
+        </div>
       ))}
     </div>
     </>
