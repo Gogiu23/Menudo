@@ -117,6 +117,7 @@ export const FONTS = [
   { label: "Poppins", key: "poppins", cssVar: "--font-poppins", fallback: "system-ui, sans-serif" },
   { label: "Josefin Sans", key: "josefin", cssVar: "--font-josefin", fallback: "system-ui, sans-serif" },
   { label: "Quicksand", key: "quicksand", cssVar: "--font-quicksand", fallback: "system-ui, sans-serif" },
+  { label: "Jost", key: "jost", cssVar: "--font-jost", fallback: "system-ui, sans-serif" },
   { label: "Oswald", key: "oswald", cssVar: "--font-oswald", fallback: "system-ui, sans-serif" },
   { label: "Bebas Neue", key: "bebas", cssVar: "--font-bebas", fallback: "system-ui, sans-serif" },
   { label: "Pacifico", key: "pacifico", cssVar: "--font-pacifico", fallback: "cursive" },

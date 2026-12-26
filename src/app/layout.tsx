@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Abril_Fatface, Amatic_SC, Bebas_Neue, Bodoni_Moda, Caveat, Cinzel, Cormorant_Garamond, Dancing_Script, DM_Serif_Display, EB_Garamond, Great_Vibes, IBM_Plex_Sans, Josefin_Sans, Libre_Baskerville, Lora, Montserrat, Oswald, Pacifico, Playfair_Display, Poppins, Quicksand, Raleway, Satisfy, Titillium_Web } from "next/font/google";
+import { Abril_Fatface, Amatic_SC, Bebas_Neue, Bodoni_Moda, Caveat, Cinzel, Cormorant_Garamond, Dancing_Script, DM_Serif_Display, EB_Garamond, Great_Vibes, IBM_Plex_Sans, Josefin_Sans, Jost, Libre_Baskerville, Lora, Montserrat, Oswald, Pacifico, Playfair_Display, Poppins, Quicksand, Raleway, Satisfy, Titillium_Web } from "next/font/google";
 import "./globals.css";
 import { ConfirmHost } from "./confirmDialog";
 
@@ -31,11 +31,12 @@ const josefin = Josefin_Sans({ subsets: ["latin"], preload: false, variable: "--
 const poppins = Poppins({ subsets: ["latin"], preload: false, variable: "--font-poppins", weight: ["400", "700"], style: ["normal", "italic"] });
 const bebas = Bebas_Neue({ subsets: ["latin"], preload: false, variable: "--font-bebas", weight: "400" });
 const quicksand = Quicksand({ subsets: ["latin"], preload: false, variable: "--font-quicksand" });
+const jost = Jost({ subsets: ["latin"], preload: false, variable: "--font-jost", style: ["normal", "italic"] });
 const pacifico = Pacifico({ subsets: ["latin"], preload: false, variable: "--font-pacifico", weight: "400" });
 const satisfy = Satisfy({ subsets: ["latin"], preload: false, variable: "--font-satisfy", weight: "400" });
 const caveat = Caveat({ subsets: ["latin"], preload: false, variable: "--font-caveat" });
 const amatic = Amatic_SC({ subsets: ["latin"], preload: false, variable: "--font-amatic", weight: ["400", "700"] });
-const fonts = [plex, bodoni, titillium, playfair, lora, montserrat, greatVibes, dancing, cormorant, garamond, baskerville, cinzel, abril, dmSerif, raleway, oswald, josefin, poppins, bebas, quicksand, pacifico, satisfy, caveat, amatic].map((f) => f.variable).join(" ");
+const fonts = [plex, bodoni, titillium, playfair, lora, montserrat, greatVibes, dancing, cormorant, garamond, baskerville, cinzel, abril, dmSerif, raleway, oswald, josefin, poppins, bebas, quicksand, jost, pacifico, satisfy, caveat, amatic].map((f) => f.variable).join(" ");
 
 export const metadata: Metadata = {
   title: "Menudo",
