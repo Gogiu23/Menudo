@@ -133,7 +133,19 @@ export type TextEl = Base & {
   table?: boolean;
 };
 export type RectEl = Base & { type: "rect"; fill: string; radius: number; stroke?: string; strokeW?: number };
-export type ImageEl = Base & { type: "image"; src: string; radius?: number }; // radius: esquinas redondeadas, en mm
+// Degradado a transparente de una imagen: hacia dónde se desvanece y dónde empieza (0-0,9 del recorrido; antes, opaca).
+// "radial": opaca en el centro y transparente hacia los bordes
+export type FadeDir = "down" | "up" | "right" | "left" | "radial";
+export type Fade = { dir: FadeDir; from: number };
+export type ImageEl = Base & { type: "image"; src: string; radius?: number; fade?: Fade }; // radius: esquinas redondeadas, en mm
+// Recta del degradado lineal en una caja w × h: de (x1, y1), opaco, a (x2, y2), transparente
+export function fadeLine(f: Fade, w: number, h: number): [number, number, number, number] {
+  const k = f.from;
+  if (f.dir === "up") return [0, h * (1 - k), 0, 0];
+  if (f.dir === "right") return [w * k, 0, w, 0];
+  if (f.dir === "left") return [w * (1 - k), 0, 0, 0];
+  return [0, h * k, 0, h];
+}
 // Baldosa de mayólica del editor principal: `fill` es el color, `k` el tamaño de la baldosa
 export type TilesEl = Base & { type: "tiles"; fill: string; k: number };
 // Línea horizontal de `width` mm; `fill` es su color. Con dash sale punteada (guías de precio)
