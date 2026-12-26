@@ -55,6 +55,77 @@ const branch = (x: number, y: number, len: number, c: string, flip = 1) => {
   return s;
 };
 
+// Trazo de pincel para los garabatos: el camino (M, L, Q, C, Z absolutos) se convierte en una forma rellena de
+// grosor variable, fino en las puntas y lleno en el centro, como hecho a mano con rotulador de punta pincel
+type Pt = [number, number];
+const pathPts = (dstr: string, steps = 24): Pt[] => {
+  const t = dstr.match(/[MLCQZ]|-?\d*\.?\d+/g) ?? [];
+  const out: Pt[] = [];
+  let i = 0, cmd = "", cur: Pt = [0, 0], start: Pt = [0, 0];
+  const n = () => +t[i++];
+  const line = (q: Pt) => {
+    for (let k = 1; k <= steps; k++) out.push([cur[0] + ((q[0] - cur[0]) * k) / steps, cur[1] + ((q[1] - cur[1]) * k) / steps]);
+    cur = q;
+  };
+  while (i < t.length) {
+    if (/[MLCQZ]/.test(t[i])) cmd = t[i++];
+    if (cmd === "M") {
+      cur = start = [n(), n()];
+      out.push(cur);
+      cmd = "L";
+    } else if (cmd === "L") line([n(), n()]);
+    else if (cmd === "Z") {
+      line(start);
+      cmd = "";
+    } else if (cmd === "Q") {
+      const c1: Pt = [n(), n()], q: Pt = [n(), n()];
+      for (let k = 1; k <= steps; k++) {
+        const u = k / steps, v = 1 - u;
+        out.push([v * v * cur[0] + 2 * v * u * c1[0] + u * u * q[0], v * v * cur[1] + 2 * v * u * c1[1] + u * u * q[1]]);
+      }
+      cur = q;
+    } else if (cmd === "C") {
+      const c1: Pt = [n(), n()], c2: Pt = [n(), n()], q: Pt = [n(), n()];
+      for (let k = 1; k <= steps; k++) {
+        const u = k / steps, v = 1 - u;
+        out.push([v * v * v * cur[0] + 3 * v * v * u * c1[0] + 3 * v * u * u * c2[0] + u * u * u * q[0], v * v * v * cur[1] + 3 * v * v * u * c1[1] + 3 * v * u * u * c2[1] + u * u * u * q[1]]);
+      }
+      cur = q;
+    } else i++; // algo que no se entiende: se salta
+  }
+  return out;
+};
+// m0 / m1: grosor relativo en el inicio y en el final del trazo (1 = lleno)
+const brush = (pts: Pt[], w: number, c: string, m0 = 0.15, m1 = 0.15, op = 1) => {
+  const len = [0];
+  for (let i = 1; i < pts.length; i++) len.push(len[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const tot = len[len.length - 1] || 1;
+  const f = (t: number) => (t < 0.3 ? m0 + (1 - m0) * Math.sin(((t / 0.3) * Math.PI) / 2) : t > 0.7 ? m1 + (1 - m1) * Math.sin((((1 - t) / 0.3) * Math.PI) / 2) : 1);
+  const L: string[] = [], R: string[] = [];
+  pts.forEach((p, i) => {
+    const q0 = pts[Math.max(0, i - 1)], q1 = pts[Math.min(pts.length - 1, i + 1)];
+    const dx = q1[0] - q0[0], dy = q1[1] - q0[1], dl = Math.hypot(dx, dy) || 1;
+    const hw = (w * f(len[i] / tot)) / 2, nx = (-dy / dl) * hw, ny = (dx / dl) * hw;
+    L.push(`${(p[0] + nx).toFixed(1)} ${(p[1] + ny).toFixed(1)}`);
+    R.push(`${(p[0] - nx).toFixed(1)} ${(p[1] - ny).toFixed(1)}`);
+  });
+  const e0 = pts[0], e1 = pts[pts.length - 1];
+  const o = op < 1 ? ` opacity="${op}"` : "";
+  // las puntas, redondeadas
+  return `<g${o}><path d="M${L.join(" L")} L${R.reverse().join(" L")}Z" fill="${c}"/><circle cx="${e0[0].toFixed(1)}" cy="${e0[1].toFixed(1)}" r="${((w * m0) / 2).toFixed(1)}" fill="${c}"/><circle cx="${e1[0].toFixed(1)}" cy="${e1[1].toFixed(1)}" r="${((w * m1) / 2).toFixed(1)}" fill="${c}"/></g>`;
+};
+const bs = (dstr: string, w: number, c: string, m0?: number, m1?: number, op?: number) => brush(pathPts(dstr), w, c, m0, m1, op);
+const dot = (x: number, y: number, r: number, c: string) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/>`;
+const miniHeart = (x: number, y: number, s: number, c: string, rot = 0) =>
+  `<path d="M0 9 C-7 4 -10 0 -10 -4 C-10 -9 -3 -11 0 -5 C3 -11 10 -9 10 -4 C10 0 7 4 0 9Z" fill="${c}" transform="translate(${x} ${y}) rotate(${rot}) scale(${s / 10})"/>`;
+// Círculo (o elipse) hecho a mano: da algo más de una vuelta y no cierra exacto
+const loop = (cx: number, cy: number, rx: number, ry: number, from = -100, turn = 400, wob = 0.04): Pt[] =>
+  Array.from({ length: 121 }, (_, i) => {
+    const t = ((from + (turn * i) / 120) * Math.PI) / 180;
+    const k = 1 + Math.sin(t * 3) * wob + (i / 120) * 0.06;
+    return [cx + Math.cos(t) * rx * k, cy + Math.sin(t) * ry * k] as Pt;
+  });
+
 export const DECO_CATEGORIES: DecoCategory[] = [
   { id: "frames", it: "Cornici", es: "Marcos", items: [
     d("frame-double", 300, 400, (c) => `<rect x="10" y="10" width="280" height="380" rx="6" ${st(c, 5)}/><rect x="24" y="24" width="252" height="352" rx="3" ${st(c, 2)}/>`),
@@ -216,25 +287,88 @@ export const DECO_CATEGORIES: DecoCategory[] = [
     d("stars-line", 600, 100, (c, a) => Array.from({ length: 7 }, (_, i) => `<polygon points="${star(60 + i * 80, 50, i % 2 ? 18 : 30, i % 2 ? 8 : 13, 5)}" fill="${i % 2 ? a : c}"/>`).join("")),
   ] },
   { id: "doodles", it: "Scarabocchi", es: "Garabatos", items: [
-    d("arrow-curl", 400, 200, (c) => `<path d="M20 150 C80 40 160 40 160 110 C160 160 100 150 120 100 C140 50 260 60 360 90" ${st(c, 6)}/><path d="M330 60 L365 92 L320 115" ${st(c, 6)}/>`),
-    d("arrow-straight", 400, 120, (c) => `<path d="M20 70 C120 50 250 66 370 56" ${st(c, 6)}/><path d="M335 25 L372 56 L340 92" ${st(c, 6)}/>`),
-    d("underline", 500, 80, (c) => `<path d="M20 40 C140 20 300 30 480 26 C360 40 200 46 80 60" ${st(c, 7)}/>`),
-    d("circle-scribble", 400, 260, (c) => `<path d="M210 30 C320 30 390 80 380 140 C370 210 260 240 170 232 C80 224 20 180 26 124 C32 66 110 30 190 34 C260 38 330 60 340 90" ${st(c, 6)}/>`),
-    d("heart", 300, 280, (c) => `<path d="M150 260 C40 180 10 120 30 70 C50 20 120 20 150 76 C180 20 250 20 270 70 C290 120 260 180 150 260Z" fill="${c}"/>`),
-    d("heart-line", 300, 280, (c) => `<path d="M150 250 C50 180 22 124 40 78 C58 32 122 30 150 84 C178 30 242 32 260 78 C278 124 250 180 150 250Z" ${st(c, 8)}/>`),
-    d("squiggle", 500, 100, (c) => `<path d="M20 50 ${Array.from({ length: 9 }, (_, i) => `C${40 + i * 52} ${i % 2 ? 90 : 10} ${60 + i * 52} ${i % 2 ? 90 : 10} ${72 + i * 52} 50`).join(" ")}" ${st(c, 6)}/>`),
-    d("exclaim", 200, 300, (c) => `<path d="M80 30 L120 30 L110 200 L90 200Z" fill="${c}"/><circle cx="100" cy="255" r="22" fill="${c}"/><path d="M40 60 L20 40 M160 60 L180 40 M30 120 L8 120 M170 120 L192 120" ${st(c, 6)}/>`),
-    d("spiral", 300, 300, (c) => {
-      let p = "M150 150";
-      for (let t = 0; t < 6 * Math.PI; t += 0.2) p += ` L${(150 + Math.cos(t) * t * 6.5).toFixed(1)} ${(150 + Math.sin(t) * t * 6.5).toFixed(1)}`;
-      return `<path d="${p}" ${st(c, 7)}/>`;
+    d("arrow-curl", 400, 200, (c, a) =>
+      bs("M28 150 C70 64 150 40 166 100 C178 150 108 160 118 112 C128 62 240 60 352 92", 10, c, 0.12, 0.55) +
+      bs("M316 58 C332 70 346 82 356 93", 9, c, 0.25, 0.7) + bs("M356 93 C342 104 328 114 314 128", 9, c, 0.7, 0.25) +
+      bs("M16 120 L30 106", 5, a, 0.4, 0.4) + bs("M10 144 L28 140", 5, a, 0.4, 0.4) + bs("M24 170 L38 180", 5, a, 0.4, 0.4)),
+    d("arrow-straight", 400, 140, (c, a) =>
+      bs("M60 78 C150 60 250 82 362 66", 11, c, 0.12, 0.6) +
+      bs("M326 34 C342 46 356 56 366 66", 10, c, 0.25, 0.7) + bs("M366 66 C352 80 340 92 330 106", 10, c, 0.7, 0.25) +
+      bs("M12 58 L44 56", 5, a, 0.3, 0.6) + bs("M20 80 L46 78", 5, a, 0.3, 0.6) + bs("M14 102 L42 98", 5, a, 0.3, 0.6)),
+    d("underline", 500, 90, (c, a) =>
+      bs("M20 46 C140 22 300 30 466 24 C484 24 486 32 470 34 C370 42 230 46 92 62", 13, c, 0.1, 0.2) +
+      bs("M150 76 C240 70 330 68 420 64", 5, a, 0.2, 0.2)),
+    d("circle-scribble", 400, 260, (c, a) => brush(loop(200, 132, 170, 100, -150, 395), 10, c, 0.1, 0.2) + brush(loop(204, 128, 158, 88, 30, 330, 0.06), 4, a, 0.2, 0.1)),
+    d("heart", 300, 280, (c, a) => {
+      const h = "M150 252 C46 178 16 122 34 74 C52 28 120 24 150 80 C180 24 248 28 266 74 C284 122 254 178 150 252Z";
+      return `<path d="${h}" fill="${a}" transform="translate(12 10)"/><path d="${h}" fill="${c}"/>` +
+        bs("M66 92 C66 70 80 56 102 54", 10, "#ffffff", 0.3, 0.3, 0.6) + dot(66, 112, 5, "#ffffff") + sparkle(262, 28, 20, a) + sparkle(282, 64, 10, a);
     }),
-    d("crown", 300, 220, (c, a) => `<path d="M30 190 L20 60 L90 120 L150 30 L210 120 L280 60 L270 190Z" ${st(c, 8)}/>` + [[20, 60], [150, 30], [280, 60]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="12" fill="${a}"/>`).join("")),
-    d("cloud", 400, 260, (c) => `<path d="M90 220 C40 220 20 180 40 150 C30 110 70 80 110 95 C120 50 180 30 220 60 C250 30 320 40 330 95 C380 100 390 160 360 190 C365 215 340 225 310 220Z" ${st(c, 8)}/>`),
-    d("smile", 300, 300, (c) => `<circle cx="150" cy="150" r="125" ${st(c, 8)}/><circle cx="110" cy="120" r="12" fill="${c}"/><circle cx="190" cy="120" r="12" fill="${c}"/><path d="M95 180 Q150 240 205 180" ${st(c, 8)}/>`),
-    d("double-underline", 500, 100, (c) => `<path d="M20 40 C160 25 320 30 480 30" ${st(c, 7)}/><path d="M40 70 C180 55 320 62 460 58" ${st(c, 7)}/>`),
-    d("emphasis", 300, 200, (c) => `<path d="M60 150 L20 110 M90 110 L70 50 M150 100 V30 M210 110 L230 50 M240 150 L280 110" ${st(c, 9)}/>`),
-    d("arrow-loop-down", 260, 400, (c) => `<path d="M130 20 C60 60 50 140 110 160 C170 180 190 110 140 110 C80 110 70 230 130 360" ${st(c, 7)}/><path d="M95 330 L130 365 L165 328" ${st(c, 7)}/>`),
+    d("heart-line", 300, 280, (c, a) =>
+      bs("M150 250 C50 180 22 124 40 78 C58 32 122 30 150 84 C178 30 242 32 260 78 C278 124 250 180 158 242 C150 248 144 252 136 258", 11, c, 0.2, 0.15) +
+      miniHeart(240, 34, 16, a, 14) + miniHeart(270, 70, 9, a, 24) + miniHeart(36, 196, 10, a, -18)),
+    d("squiggle", 500, 100, (c, a) => {
+      const pts = Array.from({ length: 200 }, (_, i) => {
+        const t = i / 199;
+        return [24 + t * 452, 50 + Math.sin(t * Math.PI * 9) * (12 + Math.sin(t * Math.PI) * 18)] as Pt;
+      });
+      return brush(pts, 10, c, 0.15, 0.15) + dot(10, 50, 5, a) + dot(490, 50, 5, a);
+    }),
+    d("exclaim", 200, 300, (c, a) =>
+      bs("M102 34 C101 90 100 150 98 196", 34, c, 0.95, 0.3) + dot(98, 252, 20, c) +
+      bs("M44 64 L22 40", 8, a, 0.3, 0.8) + bs("M156 64 L178 40", 8, a, 0.3, 0.8) + bs("M36 122 L10 120", 8, a, 0.3, 0.8) + bs("M164 122 L190 120", 8, a, 0.3, 0.8)),
+    d("spiral", 300, 300, (c, a) => {
+      const pts = Array.from({ length: 260 }, (_, i) => {
+        const t = (i / 259) * 6.4 * Math.PI;
+        return [150 + Math.cos(t) * t * 6.2, 150 + Math.sin(t) * t * 6.2] as Pt;
+      });
+      return brush(pts, 12, c, 0.15, 0.4) + dot(150, 150, 6, a) + sparkle(270, 40, 18, a);
+    }),
+    d("crown", 300, 230, (c, a) => {
+      const k = "M44 196 L30 76 L96 128 L150 40 L204 128 L270 76 L256 196Z";
+      return `<path d="${k}" fill="${c}" stroke="${c}" stroke-width="12" stroke-linejoin="round"/><rect x="38" y="160" width="224" height="38" rx="6" fill="${a}"/>` +
+        [92, 150, 208].map((x) => `${dot(x, 179, 8, c)}`).join("") + [[30, 76], [150, 40], [270, 76]].map(([x, y]) => dot(x, y, 14, a) + dot(x, y, 6, c)).join("") +
+        sparkle(150, 12, 10, a) + sparkle(16, 30, 12, a) + sparkle(286, 28, 9, a);
+    }),
+    d("cloud", 400, 260, (c, a) => {
+      const k = "M92 216 C42 216 22 178 42 148 C32 108 72 80 112 96 C122 50 182 32 222 62 C252 32 322 42 332 96 C380 100 390 160 360 190 C364 214 340 222 312 216Z";
+      return `<path d="${k}" fill="${a}" transform="translate(10 10)"/>` + bs(k, 9, c, 0.6, 0.6) +
+        bs("M120 120 C130 104 150 98 166 104", 6, c, 0.3, 0.3) + bs("M110 236 L100 254", 5, a, 0.4, 0.4) + bs("M200 238 L192 256", 5, a, 0.4, 0.4) + bs("M290 236 L282 254", 5, a, 0.4, 0.4);
+    }),
+    d("smile", 300, 300, (c, a) =>
+      brush(loop(150, 152, 122, 118, -80, 380), 10, c, 0.1, 0.2) +
+      `<ellipse cx="110" cy="122" rx="10" ry="16" fill="${c}"/><ellipse cx="190" cy="122" rx="10" ry="16" fill="${c}"/>` +
+      `<ellipse cx="84" cy="178" rx="20" ry="11" fill="${a}"/><ellipse cx="216" cy="178" rx="20" ry="11" fill="${a}"/>` +
+      bs("M96 184 C120 234 184 234 206 184", 11, c, 0.25, 0.25) + sparkle(266, 36, 18, a)),
+    d("double-underline", 500, 100, (c, a) =>
+      bs("M20 40 C160 24 320 30 480 28", 12, c, 0.1, 0.25) + bs("M50 72 C190 58 320 64 456 58", 9, a, 0.1, 0.25)),
+    d("emphasis", 300, 210, (c, a) =>
+      [[60, 158, 22, 112], [96, 112, 72, 46], [150, 98, 150, 22], [204, 112, 228, 46], [240, 158, 278, 112]].map(([x1, y1, x2, y2]) => bs(`M${x1} ${y1} L${x2} ${y2}`, 13, c, 0.3, 0.75)).join("") +
+      [[14, 100], [64, 30], [236, 30], [286, 100]].map(([x, y]) => dot(x, y, 6, a)).join("")),
+    d("arrow-loop-down", 260, 400, (c, a) =>
+      bs("M128 22 C60 60 50 140 110 160 C170 180 190 110 140 110 C80 110 70 230 128 356", 10, c, 0.12, 0.6) +
+      bs("M92 324 C104 338 116 350 128 362", 9, c, 0.25, 0.7) + bs("M128 362 C140 348 152 334 166 322", 9, c, 0.7, 0.25) +
+      dot(176, 30, 6, a) + dot(196, 50, 4, a) + dot(66, 260, 5, a)),
+    d("flourish", 500, 160, (c, a) => {
+      const side = bs("M268 80 C310 42 362 42 382 80 C396 110 362 128 348 104 C338 86 362 70 382 84 C420 112 462 102 486 78", 9, c, 0.5, 0.05);
+      return side + `<g transform="translate(500 0) scale(-1 1)">${side}</g>` +
+        `<path d="M250 62 L268 80 L250 98 L232 80Z" fill="${a}"/>` + dot(250, 80, 5, c) + dot(250, 40, 5, a) + dot(250, 120, 5, a);
+    }),
+    d("highlight", 500, 130, (c, a) =>
+      bs("M30 52 C140 40 300 38 470 44", 30, a, 0.7, 0.7, 0.75) + bs("M40 80 C160 70 320 70 462 74", 26, a, 0.7, 0.7, 0.6) +
+      bs("M36 108 C150 98 320 100 470 96", 8, c, 0.15, 0.3)),
+    d("sun", 300, 300, (c, a) =>
+      dot(150, 150, 64, a) + brush(loop(150, 150, 66, 66, -90, 380, 0.03), 9, c, 0.2, 0.2) +
+      Array.from({ length: 12 }, (_, i) => {
+        const t = (i / 12) * Math.PI * 2, r0 = 92, r1 = i % 2 ? 118 : 140;
+        return bs(`M${(150 + Math.cos(t) * r0).toFixed(1)} ${(150 + Math.sin(t) * r0).toFixed(1)} L${(150 + Math.cos(t) * r1).toFixed(1)} ${(150 + Math.sin(t) * r1).toFixed(1)}`, 11, c, 0.5, 0.2);
+      }).join("")),
+    d("speech", 400, 300, (c, a) => {
+      const k = "M200 30 C300 30 370 76 370 136 C370 196 300 238 210 238 C186 238 166 236 146 230 C120 256 90 270 56 272 C78 252 90 232 92 212 C52 192 30 166 30 136 C30 76 100 30 200 30Z";
+      return `<path d="${k}" fill="${a}" transform="translate(10 10)"/>` + bs(k, 9, c, 0.5, 0.5) + dot(150, 136, 11, c) + dot(200, 136, 11, c) + dot(250, 136, 11, c);
+    }),
+    d("check", 300, 260, (c, a) =>
+      brush(loop(140, 140, 116, 104, -140, 380, 0.05), 6, a, 0.15, 0.15) + bs("M70 140 C90 156 110 176 124 200 C160 130 210 70 280 24", 16, c, 0.3, 0.1)),
   ] },
   { id: "party", it: "Feste", es: "Fiestas", items: [
     d("confetti", 400, 300, (c, a) => {
