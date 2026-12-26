@@ -4,7 +4,7 @@ import { useEffect, useId, useState } from "react";
 import Konva from "konva";
 import { hasMarks, layoutRich, runsOf } from "./richText";
 import { measure } from "./RichTextNode";
-import { El, fontFamily, fontStyleOf, Grad, gradEnd, gradPoints, PAPERS, Paper, SHAPES, tilePattern, tileScale } from "./model";
+import { El, fadeLine, fontFamily, fontStyleOf, Grad, gradEnd, gradPoints, PAPERS, Paper, SHAPES, tilePattern, tileScale } from "./model";
 
 /* Una página del editor libre dibujada en SVG (en mm), para el editor normal: vista previa, impresión y miniaturas.
    Reproduce lo que pinta Konva en el lienzo: los renglones del texto los calcula el propio Konva (mismo corte de línea)
@@ -137,10 +137,27 @@ function ElSvg({ el, uid, table }: { el: El; uid: string; table?: string }) {
     }
     case "image": {
       const r = Math.max(0, Math.min(el.radius ?? 0, el.width / 2, el.height / 2));
+      const f = el.fade;
+      const fl = f && f.dir !== "radial" ? fadeLine(f, el.width, el.height) : null;
       return (
         <>
           {r > 0 && <defs><clipPath id={`${uid}c`}><rect width={el.width} height={el.height} rx={r} /></clipPath></defs>}
-          <image href={el.src} width={el.width} height={el.height} preserveAspectRatio="none" clipPath={r > 0 ? `url(#${uid}c)` : undefined} />
+          {f && (
+            // Degradado a transparente: máscara blanca (se ve) que pasa a negra (no se ve)
+            <defs>
+              {fl ? (
+                <linearGradient id={`${uid}g`} gradientUnits="userSpaceOnUse" x1={fl[0]} y1={fl[1]} x2={fl[2]} y2={fl[3]}>
+                  <stop offset="0" stopColor="#fff" /><stop offset="1" stopColor="#000" />
+                </linearGradient>
+              ) : (
+                <radialGradient id={`${uid}g`} cx="0.5" cy="0.5" r="0.5">
+                  <stop offset={f.from} stopColor="#fff" /><stop offset="1" stopColor="#000" />
+                </radialGradient>
+              )}
+              <mask id={`${uid}m`} maskUnits="userSpaceOnUse" x="0" y="0" width={el.width} height={el.height}><rect width={el.width} height={el.height} fill={`url(#${uid}g)`} /></mask>
+            </defs>
+          )}
+          <image href={el.src} width={el.width} height={el.height} preserveAspectRatio="none" clipPath={r > 0 ? `url(#${uid}c)` : undefined} mask={f ? `url(#${uid}m)` : undefined} />
         </>
       );
     }

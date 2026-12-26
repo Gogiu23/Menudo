@@ -10,7 +10,7 @@ import type Konva from "konva";
    Fase 2: panel de propiedades completo y panel de capas (orden, ocultar, bloquear, duplicar).
    Todas las medidas del modelo están en mm; el Stage se escala para mostrarlas. */
 
-import { common, Copies, COPIES, COPY_NAMES, El, FONTS, FontKey, fontFamily, type FreeDoc, type Link as MenuLink, fontStyleOf, fillGrad, Grad, gradEnd, gradPoints, TRANSPARENT, LEGACY_WHITE, newText, PALETTE, PAPER_WHITE, PAPERS, Paper, type Mark, BASES, basePaper, isDigital, isLandscape, isMinuta, isSquare, paperName, pxSize, rotated, SHAPES, ShapeKind, sheetFor, strokeGrad, tilePattern, tileScale, uid } from "./model";
+import { common, Copies, COPIES, COPY_NAMES, El, FONTS, FontKey, fontFamily, type FreeDoc, type Link as MenuLink, fontStyleOf, fillGrad, type Fade, type FadeDir, fadeLine, Grad, gradEnd, gradPoints, TRANSPARENT, LEGACY_WHITE, newText, PALETTE, PAPER_WHITE, PAPERS, Paper, type Mark, BASES, basePaper, isDigital, isLandscape, isMinuta, isSquare, paperName, pxSize, rotated, SHAPES, ShapeKind, sheetFor, strokeGrad, tilePattern, tileScale, uid } from "./model";
 import { designs, parts, type Design, type Part } from "./archive";
 import { readClip, writeClip } from "./clipboard";
 import { adaptPages, fitPage, pageKind, type MenuTemplates } from "./fit";
@@ -81,6 +81,41 @@ function useImage(src: string) {
   return img;
 }
 
+// La imagen con el degradado a transparente ya aplicado, a pw × ph píxeles. Se guarda la última de cada imagen:
+// mientras no cambien el tamaño ni el degradado, cada repintado la reutiliza
+const fadeCache = new WeakMap<HTMLImageElement, { key: string; cv: HTMLCanvasElement }>();
+function fadedImage(img: HTMLImageElement, pw: number, ph: number, f: Fade) {
+  const key = `${pw}x${ph}|${f.dir}|${f.from}`;
+  const hit = fadeCache.get(img);
+  if (hit?.key === key) return hit.cv;
+  const cv = hit?.cv ?? document.createElement("canvas");
+  cv.width = pw;
+  cv.height = ph;
+  const g = cv.getContext("2d")!;
+  g.clearRect(0, 0, pw, ph);
+  g.drawImage(img, 0, 0, pw, ph);
+  g.globalCompositeOperation = "destination-in";
+  if (f.dir === "radial") {
+    g.translate(pw / 2, ph / 2);
+    g.scale(pw / 2, ph / 2); // elipse que llega a los cuatro lados
+    const gr = g.createRadialGradient(0, 0, f.from, 0, 0, 1);
+    gr.addColorStop(0, "#000");
+    gr.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = gr;
+    g.fillRect(-1, -1, 2, 2);
+  } else {
+    const gr = g.createLinearGradient(...fadeLine(f, pw, ph));
+    gr.addColorStop(0, "#000");
+    gr.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = gr;
+    g.fillRect(0, 0, pw, ph);
+  }
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.globalCompositeOperation = "source-over";
+  fadeCache.set(img, { key, cv });
+  return cv;
+}
+
 function ImageNode({ el, ...rest }: { el: Extract<El, { type: "image" }> } & Konva.NodeConfig) {
   const img = useImage(el.src);
   return (
@@ -103,7 +138,14 @@ function ImageNode({ el, ...rest }: { el: Extract<El, { type: "image" }> } & Kon
           c.closePath();
           c.clip();
         }
-        c.drawImage(img, 0, 0, w, h);
+        if (el.fade) {
+          // El degradado se aplica en un lienzo aparte (destination-in sobre la capa borraría lo de debajo),
+          // a la resolución a la que se dibuja: la de la pantalla o la de la exportación
+          const m = c.getTransform();
+          const pw = Math.max(1, Math.min(4096, Math.ceil(w * Math.hypot(m.a, m.b))));
+          const ph = Math.max(1, Math.min(4096, Math.ceil(h * Math.hypot(m.c, m.d))));
+          c.drawImage(fadedImage(img, pw, ph, el.fade), 0, 0, w, h);
+        } else c.drawImage(img, 0, 0, w, h);
         c.restore();
       }}
       hitFunc={(ctx, shape) => {
@@ -1755,6 +1797,25 @@ export default function CanvasEditor() {
         <Num label={tr("Angoli (mm)")} value={cur.radius ?? 0} min={0} onChange={(v) => patch(cur.id, { radius: v })} />
       </div>
     ) : null;
+  // Degradado a transparente de la imagen seleccionada: dirección y dónde empieza
+  const imageFade =
+    cur?.type === "image" ? (
+      <div className="space-y-3">
+        <Seg<FadeDir | "none">
+          label={tr("Dissolvenza")}
+          value={cur.fade?.dir ?? "none"}
+          options={[["none", tr("No")], ["down", "↓"], ["up", "↑"], ["right", "→"], ["left", "←"], ["radial", "◎"]]}
+          onChange={(v) => patch(cur.id, { fade: v === "none" ? undefined : { dir: v, from: cur.fade?.from ?? 0.4 } })}
+        />
+        {cur.fade && (
+          <label className="flex items-center gap-2 text-[13px] font-semibold">
+            {tr("Inizio")}
+            <Range min={0} max={90} step={5} value={Math.round(cur.fade.from * 100)} label={tr("Inizio della sfumatura")} format={(v) => `${v}%`} onChange={(v) => patch(cur.id, { fade: { ...cur.fade!, from: v / 100 } })} />
+            <span className="w-10 text-right font-normal tabular-nums">{Math.round(cur.fade.from * 100)}%</span>
+          </label>
+        )}
+      </div>
+    ) : null;
   // Edición en conjunto (varios elementos seleccionados): un cambio se aplica a los del tipo al que corresponde
   type TextEl = Extract<El, { type: "text" }>;
   type FillEl = Exclude<El, { type: "image" } | { type: "tiles" }>;
@@ -2020,6 +2081,7 @@ export default function CanvasEditor() {
         </Block>
       )}
       {imageCorners && <Block title={tr("Bordi dell'immagine")}>{imageCorners}</Block>}
+      {imageFade && <Block title={tr("Dissolvenza")}>{imageFade}</Block>}
       {cur && (
         <Block title={tr("Aspetto")}>
           <label className="flex items-center gap-2 text-[13px] font-semibold">
@@ -2174,6 +2236,12 @@ export default function CanvasEditor() {
         <hr className="border-laguna/50" />
         <h3 className="text-[13px] font-semibold">{tr("Bordi dell'immagine")}</h3>
         {imageCorners ?? <p className="text-sm text-ink/70">{tr("Seleziona un'immagine per arrotondarne gli angoli.")}</p>}
+        {imageFade && (
+          <>
+            <h3 className="text-[13px] font-semibold">{tr("Dissolvenza")}</h3>
+            {imageFade}
+          </>
+        )}
         <hr className="border-laguna/50" />
         <h3 className="text-[13px] font-semibold">{tr("Cerca sul web")}</h3>
         <ImageSearch onPick={addImage} tr={tr} lang={lang} />

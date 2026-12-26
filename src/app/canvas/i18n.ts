@@ -163,6 +163,7 @@ const ES: Record<string, string> = {
   "Icone di caffè, vino, posate e altro": "Iconos de café, vino, cubiertos y más",
   "Icone semplici: cambia colore e misura come vuoi.": "Iconos sencillos: cambia el color y el tamaño como quieras.",
   "Immagini": "Imágenes",
+  "Dissolvenza": "Degradado a transparente",
   "Foto e loghi": "Fotos y logotipos",
   "Carica una foto o un logo, oppure cercane una sul web. Le immagini grandi vengono ridotte per entrare nel salvataggio.": "Sube una foto o un logotipo, o busca una en la web. Las imágenes grandes se reducen para que quepan al guardar.",
   "Carica un'immagine": "Subir una imagen",
