@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { dateOf, deviceOf, mailHtml, mailText, type Mail } from "./mail";
 
 // Formulario «Contactar»: el correo sale del servidor con Resend (integración de Vercel, RESEND_API_KEY).
 // El destinatario solo vive aquí: nunca llega al navegador
@@ -45,7 +46,17 @@ export async function POST(req: NextRequest) {
   const recent = (hits.get(ip) ?? []).filter((t) => now - t < HOUR);
   if (recent.length >= LIMIT) return Response.json({ error: "limit" }, { status: 429 });
 
-  // Texto plano: lo que escribe el usuario nunca se interpreta como HTML
+  const device = deviceOf(req.headers.get("user-agent") ?? "");
+  const mail: Mail = {
+    title: editor ? "Comentario desde el editor" : "Mensaje del formulario de contacto",
+    message,
+    rows: [
+      ["De", [name, email].filter(Boolean).join(" · ") || "Sin correo de respuesta"],
+      ["Fecha", dateOf(new Date(now))],
+      ...(device ? [["Equipo", device] as [string, string]] : []),
+    ],
+    canReply: mailOk,
+  };
   const r = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
@@ -54,9 +65,8 @@ export async function POST(req: NextRequest) {
       to: [TO],
       ...(mailOk ? { reply_to: email } : {}),
       subject: editor ? `Menudo · Comentario desde el editor${email ? ` (${email})` : ""}` : `Menudo · ${name || email}`,
-      text: editor
-        ? `${message}\n\n— ${email || "(sin correo de respuesta)"} · ${new Date().toISOString()} · ${req.headers.get("user-agent")?.slice(0, 200) ?? ""}`
-        : `${message}\n\n— ${name || "(sin nombre)"} <${email}>`,
+      html: mailHtml(mail),
+      text: mailText(mail),
     }),
   }).catch((e: unknown) => {
     console.error("contact: sin respuesta de Resend", e);
