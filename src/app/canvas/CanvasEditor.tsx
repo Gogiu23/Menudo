@@ -807,6 +807,10 @@ export default function CanvasEditor() {
   const maxMul = Math.min(4, Math.max(1, 5000 / (PAPERS[paper].w * fit))); // la hoja no pasa de ~5000 px de ancho: más pesa y no aporta
   const zoom = fit * Math.min(mul, maxMul);
   const mulRef = useRef({ mul: 1, max: 1, zoom: 1 });
+  // Hueco visible para la hoja (px, sin los paneles). Con un zoom distinto del 100 % se deja medio hueco libre alrededor de la
+  // hoja: así el punto que está bajo el ratón puede quedarse quieto también cuando la hoja cabe entera o se zumea junto a un borde
+  const [view, setView] = useState({ w: 0, h: 0 });
+  const slack = Math.min(mul, maxMul) === 1 ? { x: 0, y: 0 } : { x: Math.round(view.w / 2), y: Math.round(view.h / 2) };
   // Punto de la hoja (en mm) que debe quedarse bajo el dedo/cursor mientras cambia el zoom
   const anchor = useRef<{ cx: number; cy: number; ux: number; uy: number } | null>(null);
   const [guides, setGuides] = useState<{ v: number[]; h: number[] }>({ v: [], h: [] });
@@ -850,9 +854,16 @@ export default function CanvasEditor() {
   useEffect(() => {
     const el = wrap.current!;
     // Escritorio: cabe la hoja entera (ancho y alto); móvil: solo el ancho, la hoja se recorre hacia abajo
-    const ro = new ResizeObserver(([e]) => {
-      const byW = (e.contentRect.width - 32) / w;
-      const byH = matchMedia("(min-width: 768px)").matches ? (e.contentRect.height - 72 - (hist.pages.length > 1 ? 68 : 0)) / h : Infinity;
+    const ro = new ResizeObserver(() => {
+      // Medida sin contar las barras de desplazamiento: si no, al aparecer cambiarían el ajuste y la hoja daría un salto
+      const cs = getComputedStyle(el);
+      const px = (v: string) => parseFloat(v) || 0;
+      const vw = el.offsetWidth - px(cs.paddingLeft) - px(cs.paddingRight);
+      const vh = el.offsetHeight - px(cs.paddingTop) - px(cs.paddingBottom);
+      if (vw <= 0 || vh <= 0) return; // oculto (móvil, otra pestaña)
+      setView((v) => (v.w === vw && v.h === vh ? v : { w: vw, h: vh }));
+      const byW = (vw - 32) / w;
+      const byH = matchMedia("(min-width: 768px)").matches ? (vh - 72 - (hist.pages.length > 1 ? 68 : 0)) / h : Infinity;
       setFit(Math.max(0.3, Math.min(byW, byH)));
     });
     ro.observe(el);
@@ -866,25 +877,27 @@ export default function CanvasEditor() {
 
   // Ctrl+rueda (también el pellizco del trackpad) y pellizco táctil con dos dedos
   useEffect(() => {
-    mulRef.current = { mul, max: maxMul, zoom };
+    mulRef.current = { mul: Math.min(mul, maxMul), max: maxMul, zoom };
   });
   useEffect(() => {
     const el = wrap.current!;
     const clamp = (v: number) => Math.min(mulRef.current.max, Math.max(0.5, v));
     let pinch: { d: number; m: number } | null = null;
     const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-    // Antes de cambiar el zoom se anota qué punto de la hoja hay bajo (cx, cy); si ya hay uno pendiente se conserva
-    const hold = (cx: number, cy: number) => {
-      if (anchor.current || !stageRef.current) return;
+    // Se anota qué punto de la hoja hay bajo (cx, cy) y se cambia el zoom. En el límite no cambia nada: no se anota
+    const zoomAt = (cx: number, cy: number, to: number) => {
+      const next = clamp(to);
+      if (!stageRef.current || next === mulRef.current.mul) return;
       const r = stageRef.current.container().getBoundingClientRect();
       const z = mulRef.current.zoom;
       anchor.current = { cx, cy, ux: (cx - r.left) / z, uy: (cy - r.top) / z };
+      mulRef.current.mul = next; // varios giros de rueda antes de repintar se van sumando
+      setMul(next);
     };
     const wheel = (e: WheelEvent) => {
       if (!e.ctrlKey) return;
       e.preventDefault();
-      hold(e.clientX, e.clientY);
-      setMul((m) => clamp(m * Math.exp(-e.deltaY * 0.004)));
+      zoomAt(e.clientX, e.clientY, mulRef.current.mul * Math.exp(-e.deltaY * 0.004));
     };
     const start = (e: TouchEvent) => {
       pinch = e.touches.length === 2 ? { d: dist(e.touches), m: mulRef.current.mul } : null;
@@ -892,8 +905,7 @@ export default function CanvasEditor() {
     const move = (e: TouchEvent) => {
       if (!pinch || e.touches.length !== 2) return;
       e.preventDefault();
-      hold((e.touches[0].clientX + e.touches[1].clientX) / 2, (e.touches[0].clientY + e.touches[1].clientY) / 2);
-      setMul(clamp((pinch.m * dist(e.touches)) / pinch.d));
+      zoomAt((e.touches[0].clientX + e.touches[1].clientX) / 2, (e.touches[0].clientY + e.touches[1].clientY) / 2, (pinch.m * dist(e.touches)) / pinch.d);
     };
     el.addEventListener("wheel", wheel, { passive: false });
     el.addEventListener("touchstart", start, { passive: true });
@@ -905,31 +917,39 @@ export default function CanvasEditor() {
     };
   }, []);
 
-  // Tras el cambio de zoom, se desplaza el área para que el punto anotado siga bajo el cursor
+  // Tras el cambio de zoom, se desplaza el área para que el punto anotado siga bajo el cursor. Sin punto anotado (al abrir, al
+  // cambiar de papel o de ventana, con «ajustar») la hoja se centra; si es más alta que el hueco, se ve desde arriba
   useLayoutEffect(() => {
     const a = anchor.current;
     anchor.current = null;
-    if (!a || !stageRef.current || !wrap.current) return;
-    const r = stageRef.current.container().getBoundingClientRect();
-    // El área puede desplazarse por sí misma (horizontal) o con la ventana (vertical): lo que no absorbe una, lo hace la otra
-    const dx = r.left + a.ux * zoom - a.cx;
-    const dy = r.top + a.uy * zoom - a.cy;
     const m = wrap.current;
-    const x0 = m.scrollLeft;
-    const y0 = m.scrollTop;
-    m.scrollLeft += dx;
-    m.scrollTop += dy;
-    window.scrollBy(dx - (m.scrollLeft - x0), dy - (m.scrollTop - y0));
-  }, [zoom]);
+    if (!stageRef.current || !m || !view.w) return;
+    const r = stageRef.current.container().getBoundingClientRect();
+    if (a) {
+      m.scrollLeft += r.left + a.ux * zoom - a.cx;
+      m.scrollTop += r.top + a.uy * zoom - a.cy;
+      return;
+    }
+    const b = m.getBoundingClientRect();
+    const cs = getComputedStyle(m);
+    const top = b.top + parseFloat(cs.paddingTop);
+    m.scrollLeft += r.left + r.width / 2 - (b.left + parseFloat(cs.paddingLeft) + view.w / 2);
+    m.scrollTop += r.height < view.h ? r.top + r.height / 2 - (top + view.h / 2) : r.top - top - 24;
+  }, [zoom, view.w, view.h, w, h]);
 
-  // Botones +/−: el zoom se centra en el centro de la vista
-  const zoomBy = (f: number) => {
-    const m = wrap.current!.getBoundingClientRect();
+  // Botones +/−: al múltiplo de 5 % siguiente o anterior, centrado en el centro de la vista (el ratón está sobre el botón)
+  const zoomStep = (dir: 1 | -1) => {
+    const now = Math.min(mul, maxMul) * 20; // en pasos de 5 %
+    const next = Math.min(maxMul, Math.max(0.5, (dir > 0 ? Math.floor(now + 1e-6) + 1 : Math.ceil(now - 1e-6) - 1) / 20));
+    if (next === mul) return;
+    const m = wrap.current!;
+    const b = m.getBoundingClientRect();
+    const cs = getComputedStyle(m);
     const r = stageRef.current!.container().getBoundingClientRect();
-    const cx = m.left + m.width / 2;
-    const cy = m.top + m.height / 2;
+    const cx = b.left + parseFloat(cs.paddingLeft) + view.w / 2;
+    const cy = b.top + parseFloat(cs.paddingTop) + view.h / 2;
     anchor.current = { cx, cy, ux: (cx - r.left) / zoom, uy: (cy - r.top) / zoom };
-    setMul((v) => Math.min(maxMul, Math.max(0.5, Math.min(v, maxMul) * f)));
+    setMul(next);
   };
 
   // El transformador sigue a los elementos seleccionados (los bloqueados quedan fuera)
@@ -2759,28 +2779,30 @@ export default function CanvasEditor() {
         <NotesDock notes={notes} onChange={setNotes} tr={tr} lang={lang} className={`${tab === "canvas" ? "" : "max-md:hidden"} bottom-24 right-4 md:bottom-6 md:right-8`} />
       )}
       <main ref={wrap} style={canvasBg} className={`canvas-drift ${tab === "canvas" ? "block" : "hidden"} canvas min-w-0 flex-1 overflow-auto px-4 pb-40 md:pointer-events-auto md:fixed md:inset-0 md:z-0 md:block md:pt-[116px] md:pr-6 md:pb-6 md:pl-[372px] lg:pr-[316px] lg:pl-[388px]`}>
+        {/* Tan ancho como lo que se desplaza: así lo «sticky» se queda en su sitio también al moverse en horizontal */}
+        <div className="w-max min-w-full">
         {/* sticky dentro de la zona que se desplaza (no fixed): las bolas quedan dentro de su caja, como en el editor principal */}
-        <div className="pointer-events-none sticky top-1/2 z-20 -mb-5 h-0">
+        <div className="pointer-events-none sticky top-1/2 left-0 z-20 -mb-5 h-0" style={{ width: view.w || undefined }}>
           <div role="group" aria-label={`Zoom ${pct}%`} className="pointer-events-auto absolute right-0 flex -translate-y-1/2 flex-col gap-2">
-            <button className={ball} aria-label={tr("Ingrandisci")} title={`${tr("Ingrandisci")} · ${pct}%`} disabled={mul >= maxMul} onClick={() => zoomBy(1.25)}><Icon d={ICONS.zoomIn} /></button>
+            <button className={ball} aria-label={tr("Ingrandisci")} title={`${tr("Ingrandisci")} · ${pct}%`} disabled={mul >= maxMul} onClick={() => zoomStep(1)}><Icon d={ICONS.zoomIn} /></button>
             <button className={`${ball} text-xs font-semibold tabular-nums`} aria-label={tr("Adatta alla pagina")} title={tr("Adatta alla pagina")} onClick={() => setMul(1)}>{pct}%</button>
-            <button className={ball} aria-label={tr("Riduci")} title={`${tr("Riduci")} · ${pct}%`} disabled={mul <= 0.5} onClick={() => zoomBy(1 / 1.25)}><Icon d={ICONS.zoomOut} /></button>
+            <button className={ball} aria-label={tr("Riduci")} title={`${tr("Riduci")} · ${pct}%`} disabled={mul <= 0.5} onClick={() => zoomStep(-1)}><Icon d={ICONS.zoomOut} /></button>
           </div>
         </div>
         {hist.pages.length > 1 && (
-                      <div role="tablist" aria-label={tr("Pagine")} className="mt-5 flex flex-wrap justify-center gap-1.5 pt-3">
+                      <div role="tablist" aria-label={tr("Pagine")} style={{ width: view.w || undefined }} className="pointer-events-none sticky top-0 left-0 z-10 mt-5 flex flex-wrap justify-center gap-1.5 pt-3 *:pointer-events-auto">
               {hist.pages.map((_, i) => (
                 <button key={i} role="tab" aria-selected={i === page} className={`glow glow-soft grid size-9 place-items-center rounded-full text-sm font-semibold shadow-[0_8px_24px_-8px_rgb(14_26_43/0.45)] ring-1 ring-laguna/60 lift ${focus} ${i === page ? "bg-brand text-white" : "bg-surface"}`} onClick={() => goPage(i)}>{i + 1}</button>
               ))}
             </div>
         )}
         {tool && (
-          <div className="pointer-events-none sticky top-3 z-30 flex h-0 justify-center">
+          <div className="pointer-events-none sticky top-3 left-0 z-30 flex h-0 justify-center" style={{ width: view.w || undefined }}>
             <span className="rounded-full bg-ink px-3 py-1.5 text-xs font-semibold text-surface shadow-lg">{tr("Trascina sulla carta per disegnare · Esc annulla")}</span>
           </div>
         )}
         {/* m-auto centra la hoja cuando cabe y deja desplazarse cuando es mayor que el área (justify-center la cortaría) */}
-        <div className={`flex py-4 md:py-6 ${hist.pages.length > 1 ? "min-h-[calc(100%-3rem)]" : "min-h-full"}`}>
+        <div className="flex" style={{ minHeight: view.h - (hist.pages.length > 1 ? 48 : 0), padding: `${slack.y + 24}px ${slack.x}px` }}>
         <div className="relative m-auto h-fit shrink-0 shadow-[var(--sheet-shadow)]" style={tool ? { cursor: "crosshair", touchAction: "none" } : undefined}>
           <Stage
             ref={stageRef}
@@ -2937,6 +2959,7 @@ export default function CanvasEditor() {
               }}
             />
           )}
+        </div>
         </div>
         </div>
       </main>
