@@ -1394,12 +1394,13 @@ export default function CanvasEditor() {
   };
   // Recorre las páginas mostrándolas una a una (el lienzo solo pinta la actual), espera a que se
   // dibujen y devuelve el resultado de `fn` para cada una. Al terminar vuelve a la página en que estaba.
-  const eachPage = async <T,>(fn: () => Promise<T>): Promise<T[]> => {
+  // only: solo esa página (null: todas)
+  const eachPage = async <T,>(fn: () => Promise<T>, only: number | null = null): Promise<T[]> => {
     const start = page;
     let shown = page;
     const out: T[] = [];
     try {
-      for (let i = 0; i < hist.pages.length; i++) {
+      for (let i = only ?? 0; i <= (only ?? hist.pages.length - 1); i++) {
         if (hist.pages.length > 1) {
           setSels([]);
           if (shown !== i) {
@@ -1421,18 +1422,23 @@ export default function CanvasEditor() {
     }
     return out;
   };
+  // Qué se descarga: una página o todas (null). Vale para el documento en que se eligió: al abrir otro, o si esa página ya no
+  // existe, vuelve a ser «todas»
+  const [exportPick, setExportPick] = useState<{ docId: string; i: number } | null>(null);
+  const exportOnly = exportPick && exportPick.docId === docId && hist.pages.length > 1 && exportPick.i < hist.pages.length ? exportPick.i : null;
+  const exportName = `menu-${paper}-x${copies}${exportOnly === null ? "" : `-p${exportOnly + 1}`}`;
   const exportPng = () =>
     run(async () => {
-      const urls = (await eachPage(compose)).map((c) => c.url);
+      const urls = (await eachPage(compose, exportOnly)).map((c) => c.url);
       for (const [i, url] of urls.entries()) {
-        download(url, `menu-${paper}-x${copies}${urls.length > 1 ? `-p${i + 1}` : ""}.png`);
+        download(url, `${exportName}${urls.length > 1 ? `-p${i + 1}` : ""}.png`);
         if (i < urls.length - 1) await new Promise((ok) => setTimeout(ok, 300)); // los navegadores descartan descargas simultáneas
       }
     });
   const exportPdf = () =>
     run(async () => {
       const { PDFDocument } = await import("pdf-lib");
-      const urls = (await eachPage(compose)).map((c) => c.url);
+      const urls = (await eachPage(compose, exportOnly)).map((c) => c.url);
       const doc = await PDFDocument.create();
       const pt = (mm: number) => (mm / MM_PER_INCH) * 72;
       for (const url of urls) {
@@ -1442,7 +1448,7 @@ export default function CanvasEditor() {
       }
       const bytes = await doc.save();
       const href = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" }));
-      download(href, `menu-${paper}-x${copies}.pdf`);
+      download(href, `${exportName}.pdf`);
       setTimeout(() => URL.revokeObjectURL(href), 10_000);
     });
   // Imán al arrastrar: los bordes y el centro del elemento se pegan a los de la hoja y a los de los demás
@@ -2547,6 +2553,17 @@ export default function CanvasEditor() {
             {pdfBusy ? tr("Leggo il PDF…") : tr("Importa PDF")}
           </label>
           {importMsg && <p role="status" className="text-sm text-ink/65">{importMsg}</p>}
+          {hist.pages.length > 1 && (
+            <label className="block text-sm font-semibold">
+              {tr("Pagine da scaricare (PDF e PNG)")}
+              <span className="glow glow-soft mt-1.5 block rounded-lg">
+                <select className={input} disabled={busy} value={exportOnly ?? "all"} onChange={(e) => setExportPick(e.target.value === "all" ? null : { docId, i: Number(e.target.value) })}>
+                  <option value="all">{`${tr("Tutte le pagine")} (${hist.pages.length})`}</option>
+                  {hist.pages.map((_, i) => <option key={i} value={i}>{`${tr("Pagina")} ${i + 1}${i === page ? ` · ${tr("quella aperta")}` : ""}`}</option>)}
+                </select>
+              </span>
+            </label>
+          )}
           <div className="flex flex-wrap gap-2">
             <button className={secondary} disabled={busy} onClick={exportPdf}><Icon d={ICONS.download} className="size-4" />PDF</button>
             <button className={secondary} disabled={busy} onClick={exportPng}><Icon d={ICONS.download} className="size-4" />PNG</button>
