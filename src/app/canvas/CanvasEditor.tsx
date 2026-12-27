@@ -25,6 +25,7 @@ import { defaultSpec, parseSpec } from "./templateSpec";
 import { useGlow } from "./glow";
 import type { Lang } from "../i18n";
 import { LANG_KEY, loadLang, makeTr, type Tr } from "./i18n";
+import { clampMargin, cutOf, fitSheet, readPrintPrefs, savePrintPrefs, type PrintPrefs } from "./printFit";
 import { ImageSearch } from "./ImageSearch";
 import { DecoLibrary } from "./DecoLibrary";
 import { MAX_PAGES, readPdf, type PdfError } from "./pdfLoad";
@@ -612,6 +613,16 @@ export default function CanvasEditor() {
   // Si el papel elegido no admite esas copias (p. ej. 4 × A3), se vuelve a 1
   const copies: Copies = sheetFor(paper, wanted) ? wanted : 1;
   const sheet = sheetFor(paper, copies)!;
+  // Márgenes de la impresora: ajustar la hoja al imprimir, o solo ver en el lienzo qué se cortaría
+  const [printPrefs, setPrintPrefs] = useState(readPrintPrefs);
+  const changePrint = (p: Partial<PrintPrefs>) => {
+    const next = { ...printPrefs, ...p };
+    setPrintPrefs(next);
+    savePrintPrefs(next);
+  };
+  const fitPrint = !isDigital(paper) && printPrefs.fit[basePaper(sheet.name)] === true;
+  const printBox = fitSheet(sheet, fitPrint ? printPrefs.margin : 0);
+  const cut = printPrefs.guide && !fitPrint && !isDigital(paper) ? cutOf(sheet, printPrefs.margin) : null;
   const [hist, setHist] = useState<History>({ past: [], pages: init.pages, future: [] });
   const [pageIdx, setPageIdx] = useState(0);
   const page = Math.min(pageIdx, hist.pages.length - 1); // deshacer puede quitar páginas
@@ -2425,6 +2436,19 @@ export default function CanvasEditor() {
               </p>
             </div>
           </fieldset>}
+          {!isDigital(paper) && (
+            <fieldset className="space-y-2">
+              <legend className="mb-1.5 text-sm font-semibold">{tr("Margini della stampante")}</legend>
+              <Switch checked={fitPrint} onChange={(v) => changePrint({ fit: { ...printPrefs.fit, [basePaper(sheet.name)]: v } })}>{tr("Adatta ai margini quando stampo")}</Switch>
+              {!fitPrint && <Switch checked={printPrefs.guide} onChange={(guide) => changePrint({ guide })}>{tr("Mostra cosa taglia la stampante")}</Switch>}
+              {(fitPrint || printPrefs.guide) && <Num label={tr("Margine (mm)")} value={printPrefs.margin} min={0} onChange={(v) => changePrint({ margin: clampMargin(v) })} />}
+              <p className="text-sm text-ink/65">
+                {fitPrint
+                  ? `${tr("Si stampa centrato, con un bordo bianco e senza tagli, al")} ${String(Math.round(printBox.k * 1000) / 10).replace(".", ",")} %. ${tr("PDF e PNG restano a misura esatta.")}`
+                  : tr("Quasi tutte le stampanti lasciano circa 5 mm bianchi per lato e tagliano ciò che c'è sotto.")}
+              </p>
+            </fieldset>
+          )}
           {hasTable && (
             <fieldset className="space-y-3">
               <legend className="mb-1.5 text-sm font-semibold">{tr("Numeri di tavolo")}</legend>
@@ -2868,6 +2892,12 @@ export default function CanvasEditor() {
               <Transformer ref={trRef} onClick={trClick} onTap={trClick} onDblClick={(e) => trDblClick(e.target)} onDblTap={(e) => trDblClick(e.target)} shouldOverdrawWholeArea borderStroke={PALETTE[1].hex} anchorStroke={PALETTE[1].hex} anchorFill="#fff" anchorSize={coarse ? 26 : 10} anchorCornerRadius={coarse ? 13 : 0} rotateAnchorOffset={coarse ? 40 : 50} rotateEnabled keepRatio={false} enabledAnchors={onlyLines ? ["middle-left", "middle-right"] : ALL_ANCHORS} boundBoxFunc={(o, n) => (n.width < 5 || (!onlyLines && n.height < 5) ? o : n)} />
             </Layer>
           </Stage>
+          {/* Fuera del lienzo, para que nunca salga al exportar ni al imprimir */}
+          {cut && (cut.x > 0 || cut.y > 0) && (
+            <div aria-hidden data-print-guide className="pointer-events-none absolute inset-0 border-red-500/50" style={{ borderStyle: "solid", borderWidth: `${cut.y * zoom}px ${cut.x * zoom}px` }}>
+              <div className="size-full outline-2 outline-dashed outline-white/90" />
+            </div>
+          )}
           {editEl && (
             <RichEditor
               ref={richRef} preview={fontView === els ? null : (fontView.find((x) => x.id === editEl.id) as TextEl | undefined) ?? null} key={editEl.id} el={editEl} zoom={zoom} label={tr("Testo")} onPend={setEdPend}
@@ -2965,7 +2995,7 @@ export default function CanvasEditor() {
         <div key={i} className={`relative overflow-hidden ${i < printSrcs.length - 1 ? "break-after-page" : ""}`} style={{ width: `${sheet.w}mm`, height: `${sheet.h}mm` }}>
           {bands.map((b, j) => (
             // eslint-disable-next-line @next/next/no-img-element -- data URL local, no hay nada que optimizar
-            <img key={j} src={b.src} alt="" className="absolute left-0 block w-full" style={{ top: `${b.top * sheet.h}mm`, height: `${b.height * sheet.h}mm` }} />
+            <img key={j} src={b.src} alt="" className="absolute block max-w-none" style={{ left: `${printBox.x}mm`, width: `${sheet.w * printBox.k}mm`, top: `${printBox.y + b.top * sheet.h * printBox.k}mm`, height: `${b.height * sheet.h * printBox.k}mm` }} />
           ))}
         </div>
       ))}
