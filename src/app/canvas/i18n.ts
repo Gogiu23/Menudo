@@ -279,6 +279,7 @@ const ES: Record<string, string> = {
   "Pagina": "Página",
   "Pagine da scaricare (PDF e PNG)": "Páginas a descargar (PDF y PNG)",
   "Tutte le pagine": "Todas las páginas",
+  "codice": "código",
   "Margini della stampante": "Márgenes de la impresora",
   "Adatta ai margini quando stampo": "Ajustar a los márgenes al imprimir",
   "Mostra cosa taglia la stampante": "Mostrar lo que corta la impresora",

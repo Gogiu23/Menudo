@@ -63,6 +63,7 @@ export function NotesDock({ notes, onChange, tr, lang, className = "" }: { notes
     onChange(notes.filter((x) => x.id !== id));
     setEdit(null);
   };
+  const [code, setCode] = useState(""); // motivo del fallo, para poder decirlo
   const send = async () => {
     if (msg.trim().length < 5) return;
     setState("sending");
@@ -75,8 +76,13 @@ export function NotesDock({ notes, onChange, tr, lang, className = "" }: { notes
       if (r.ok) {
         setState("sent");
         setMsg("");
-      } else setState(r.status === 429 ? "limit" : "error");
+      } else {
+        const d = await r.json().catch(() => null);
+        setCode(typeof d?.error === "string" ? d.error : String(r.status));
+        setState(r.status === 429 ? "limit" : "error");
+      }
     } catch {
+      setCode("offline");
       setState("error");
     }
   };
@@ -153,7 +159,7 @@ export function NotesDock({ notes, onChange, tr, lang, className = "" }: { notes
               <input type="email" aria-label={tr("La tua email (facoltativa)")} placeholder={tr("La tua email (facoltativa, per risponderti)")} maxLength={200} value={mail}
                 onChange={(e) => setMail(e.target.value)} className={field} aria-invalid={!mailOk} />
               {state === "sent" && <p role="status" className="text-[13px] font-semibold text-emerald-600">{tr("Grazie! Messaggio inviato.")}</p>}
-              {state === "error" && <p role="alert" className="text-[13px] font-semibold text-red-600">{tr("Non è stato possibile inviarlo. Riprova più tardi.")}</p>}
+              {state === "error" && <p role="alert" className="text-[13px] font-semibold text-red-600">{tr("Non è stato possibile inviarlo. Riprova più tardi.")} <span className="font-normal">({tr("codice")}: {code})</span></p>}
               {state === "limit" && <p role="alert" className="text-[13px] font-semibold text-red-600">{tr("Troppi messaggi in poco tempo: riprova tra un po'.")}</p>}
               <button type="submit" className={`${btn} bg-brand text-white hover:brightness-110 disabled:opacity-50`} disabled={msg.trim().length < 5 || !mailOk || state === "sending"}>
                 {state === "sending" ? tr("Invio…") : tr("Invia")}

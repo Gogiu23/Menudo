@@ -16,7 +16,12 @@ const clean = (v: unknown, max: number) => (typeof v === "string" ? v.trim().sli
 
 export async function POST(req: NextRequest) {
   const key = process.env.RESEND_API_KEY;
-  if (!key) return Response.json({ error: "nokey" }, { status: 503 });
+  // Sin clave o sin dominio de remitente no se puede enviar nada: se dice cuál falta (en el registro y en la respuesta)
+  const missing = !key ? "nokey" : !process.env.RESEND_EMAIL_DOMAIN ? "nodomain" : "";
+  if (missing) {
+    console.error(`contact: falta ${missing === "nokey" ? "RESEND_API_KEY" : "RESEND_EMAIL_DOMAIN"}`);
+    return Response.json({ error: missing }, { status: 503 });
+  }
 
   let body: Record<string, unknown>;
   try {
@@ -39,7 +44,6 @@ export async function POST(req: NextRequest) {
   const now = Date.now();
   const recent = (hits.get(ip) ?? []).filter((t) => now - t < HOUR);
   if (recent.length >= LIMIT) return Response.json({ error: "limit" }, { status: 429 });
-  hits.set(ip, [...recent, now]);
 
   // Texto plano: lo que escribe el usuario nunca se interpreta como HTML
   const r = await fetch("https://api.resend.com/emails", {
@@ -54,7 +58,16 @@ export async function POST(req: NextRequest) {
         ? `${message}\n\n— ${email || "(sin correo de respuesta)"} · ${new Date().toISOString()} · ${req.headers.get("user-agent")?.slice(0, 200) ?? ""}`
         : `${message}\n\n— ${name || "(sin nombre)"} <${email}>`,
     }),
+  }).catch((e: unknown) => {
+    console.error("contact: sin respuesta de Resend", e);
+    return null;
   });
-  if (!r.ok) return Response.json({ error: "upstream" }, { status: 502 });
+  if (!r) return Response.json({ error: "network" }, { status: 502 });
+  if (!r.ok) {
+    // El motivo exacto (clave no válida, dominio sin verificar…) queda en el registro del servidor; al navegador, solo el código
+    console.error("contact: Resend", r.status, (await r.text().catch(() => "")).slice(0, 500));
+    return Response.json({ error: `resend-${r.status}` }, { status: 502 });
+  }
+  hits.set(ip, [...recent, now]); // solo cuentan los enviados: un fallo no gasta intentos
   return Response.json({ ok: true });
 }
