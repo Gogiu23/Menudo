@@ -2000,7 +2000,16 @@ export default function CanvasEditor() {
         <label title={tr("Interlinea")} className="glow flex h-9 shrink-0 items-center gap-1 rounded-lg border border-laguna pl-2 text-xs text-ink/70">
           <span aria-hidden>↕</span>
           <NumInput aria-label={tr("Interlinea")} min={0.5} step={0.1} round={100} value={tx.lineHeight ?? 1.2} onCommit={(v) => putSel(isText, { lineHeight: v })}
-            className="w-12 bg-transparent text-center text-sm text-ink tabular-nums outline-none" />
+            className="w-9 bg-transparent text-center text-sm text-ink tabular-nums outline-none" />
+          <span className="flex h-full w-7 shrink-0 flex-col border-l border-laguna">
+            {([["up", 0.1, "Aumenta interlinea"], ["down", -0.1, "Riduci interlinea"]] as const).map(([d, by, name]) => (
+              <button key={d} type="button" aria-label={tr(name)} title={tr(name)} disabled={by < 0 && (tx.lineHeight ?? 1.2) <= 0.5}
+                className={`grid min-h-0 flex-1 cursor-pointer place-items-center text-ink/70 transition-colors hover:bg-laguna/40 hover:text-ink active:bg-laguna/60 disabled:pointer-events-none disabled:opacity-30 ${d === "up" ? "rounded-tr-[7px]" : "rounded-br-[7px]"} ${focus}`}
+                onClick={() => putSel(isText, { lineHeight: Math.max(0.5, Math.round(((tx.lineHeight ?? 1.2) + by) * 100) / 100) })}>
+                <Icon d={ICONS[d]} className="size-3.5" />
+              </button>
+            ))}
+          </span>
         </label>
         <Tip label={tr("Copia stile")}><button type="button" aria-label={tr("Copia stile")} className={barBtn} onClick={() => setStyleClip({ fontFamily: tx.fontFamily, fontSize: tx.fontSize, bold: tx.bold, italic: tx.italic, underline: tx.underline, align: tx.align, fill: tx.fill, grad: tx.grad, lineHeight: tx.lineHeight, opacity: tx.opacity })}><Icon d={ICONS.copy} className="size-[18px]" /></button></Tip>
         <Tip label={tr("Applica stile")}><button type="button" aria-label={tr("Applica stile")} disabled={!styleClip} className={`${barBtn} disabled:text-ink/30`} onClick={() => styleClip && styleText(styleClip)}><PaintBrushIcon size={18} weight="fill" aria-hidden /></button></Tip>
