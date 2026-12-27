@@ -406,3 +406,10 @@ input.range:focus-visible::-moz-range-thumb {
     transition: none;
   }
 }
+
+/* iPhone: al tocar un campo con letra de menos de 16 px, Safari amplía toda la página y descoloca el editor */
+@media (max-width: 767.98px) and (pointer: coarse) {
+  input:not([type="range"]), select, textarea {
+    font-size: 16px;
+  }
+}
