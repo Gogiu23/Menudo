@@ -3,8 +3,10 @@ import type { NextRequest } from "next/server";
 // Formulario «Contactar»: el correo sale del servidor con Resend (integración de Vercel, RESEND_API_KEY).
 // El destinatario solo vive aquí: nunca llega al navegador
 const TO = "dominicigiuliano@bookdeundes.com";
-// Remitente en el dominio verificado en Resend (RESEND_EMAIL_DOMAIN, lo pone la integración)
-const FROM = `Menudo <menudo@${process.env.RESEND_EMAIL_DOMAIN}>`;
+// Remitente: el dominio verificado en Resend (RESEND_EMAIL_DOMAIN) o, si no hay dominio propio, el de pruebas de Resend, que
+// solo entrega al correo con el que se abrió la cuenta de Resend: tiene que ser el mismo que TO (si no, responde 403)
+const DOMAIN = process.env.RESEND_EMAIL_DOMAIN;
+const FROM = DOMAIN ? `Menudo <menudo@${DOMAIN}>` : "Menudo <onboarding@resend.dev>";
 
 // ponytail: límite por IP en memoria de la instancia (Fluid Compute la reutiliza); se reinicia con cada
 // instancia nueva. Si llega spam de verdad, pasar a Vercel Firewall (rate limiting) o a un KV
@@ -16,11 +18,9 @@ const clean = (v: unknown, max: number) => (typeof v === "string" ? v.trim().sli
 
 export async function POST(req: NextRequest) {
   const key = process.env.RESEND_API_KEY;
-  // Sin clave o sin dominio de remitente no se puede enviar nada: se dice cuál falta (en el registro y en la respuesta)
-  const missing = !key ? "nokey" : !process.env.RESEND_EMAIL_DOMAIN ? "nodomain" : "";
-  if (missing) {
-    console.error(`contact: falta ${missing === "nokey" ? "RESEND_API_KEY" : "RESEND_EMAIL_DOMAIN"}`);
-    return Response.json({ error: missing }, { status: 503 });
+  if (!key) {
+    console.error("contact: falta RESEND_API_KEY");
+    return Response.json({ error: "nokey" }, { status: 503 });
   }
 
   let body: Record<string, unknown>;
