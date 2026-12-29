@@ -11,7 +11,7 @@ import { El, fadeLine, fontFamily, fontStyleOf, Grad, gradEnd, gradPoints, PAPER
    y se colocan en su misma línea base. SVG y no un <canvas>: nítido con cualquier zoom y al imprimir. */
 
 // Se vuelve a medir cuando terminan de cargar las fuentes (si no, los renglones se calcularían con la de reserva)
-function useFontsTick() {
+export function useFontsTick() {
   const [n, setN] = useState(0);
   useEffect(() => {
     let alive = true;

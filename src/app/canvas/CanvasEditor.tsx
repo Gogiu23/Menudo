@@ -17,9 +17,10 @@ import { adaptPages, fitPage, pageKind, type MenuTemplates } from "./fit";
 import { askConfirm } from "../confirmDialog";
 import { menuToPages, readSavedMenu } from "./menuTemplate";
 import { Block, Brand, chip, chipOn, focus, ColorRow, GradientControls, Icon, ICONS, iconBtn, input, Num, NumInput, primary, Range, secondary, Seg, ShapeIcon, Switch } from "./ui";
-import { ArchiveIcon, FilesIcon, ForkKnifeIcon, GridFourIcon, ImageIcon, LayoutIcon, LineSegmentIcon, PaintBrushIcon, PuzzlePieceIcon, RectangleIcon, ShapesIcon, SparkleIcon, StackIcon, TextTIcon, type Icon as PhosphorIcon } from "@phosphor-icons/react";
+import { ArchiveIcon, FilesIcon, ForkKnifeIcon, GridFourIcon, ImageIcon, LayoutIcon, NotebookIcon, LineSegmentIcon, PaintBrushIcon, PuzzlePieceIcon, RectangleIcon, ShapesIcon, SparkleIcon, StackIcon, TextTIcon, type Icon as PhosphorIcon } from "@phosphor-icons/react";
 import { Tip } from "./Tip";
 import { applyLast, loadLast, remember, saveLast, type Last } from "./lastUsed";
+import { TemplateLibrary } from "./TemplateLibrary";
 import { buildTemplate, cleanMenu } from "./templateBuild";
 import { defaultSpec, parseSpec } from "./templateSpec";
 import { useGlow } from "./glow";
@@ -76,7 +77,7 @@ const touchAnchor = (a: Konva.Rect) => {
 };
 
 // Iconos Phosphor del raíl, por sección
-const RAIL_ICONS: Record<string, PhosphorIcon> = { text: TextTIcon, shapes: ShapesIcon, objects: ForkKnifeIcon, parts: PuzzlePieceIcon, images: ImageIcon, ai: SparkleIcon, pages: FilesIcon, sheet: LayoutIcon, layers: StackIcon, archive: ArchiveIcon };
+const RAIL_ICONS: Record<string, PhosphorIcon> = { templates: NotebookIcon, text: TextTIcon, shapes: ShapesIcon, objects: ForkKnifeIcon, parts: PuzzlePieceIcon, images: ImageIcon, ai: SparkleIcon, pages: FilesIcon, sheet: LayoutIcon, layers: StackIcon, archive: ArchiveIcon };
 
 const label = (e: El, tr: Tr) =>
   e.type === "text" ? e.text.split("\n")[0].slice(0, 24) || tr("Testo") : e.type === "shape" ? tr(SHAPES[e.kind].label) : tr({ rect: "Rettangolo", image: "Immagine", tiles: "Maioliche", line: "Linea" }[e.type]);
@@ -606,6 +607,14 @@ export default function CanvasEditor() {
     } finally {
       setAiBusy(false); // pase lo que pase, el botón vuelve a estar disponible
     }
+  };
+  // Plantilla de la biblioteca: ocupa la página si está vacía (o recién empezada); si no, va en una página nueva detrás de la actual
+  const addLibrary = (tpl: El[]) => {
+    const fresh = tpl.map((e) => ({ ...e, id: uid() }));
+    const empty = !els.length || isStarter([els]);
+    setPages((p) => (empty ? p.map((x, i) => (i === page ? fresh : x)) : [...p.slice(0, page + 1), fresh, ...p.slice(page + 1)]));
+    goPage(empty ? page : page + 1);
+    setMobile("");
   };
   const rootRef = useRef<HTMLDivElement>(null);
   useGlow(rootRef); // brillo que sigue al ratón en los elementos .glow
@@ -2249,6 +2258,12 @@ export default function CanvasEditor() {
 
   // Secciones del editor: carril de iconos en escritorio; en móvil se apilan todas en la pestaña «Strumenti»
   const sections = [
+    { id: "templates", label: tr("Modelli"), hint: tr("Design pronti da cambiare a piacere"), icon: ICONS.pages, body: (
+      <>
+        <p className="text-sm text-ink/70">{tr("Scegline uno e cambia i testi. Si adatta al foglio che stai usando.")}</p>
+        <TemplateLibrary paper={paper} lang={lang} tr={tr} onPick={addLibrary} />
+      </>
+    ) },
     { id: "text", label: tr("Testo"), hint: tr("Titoli e paragrafi da scrivere sulla carta"), icon: ICONS.text, body: (
       <>
         <p className="text-sm text-ink/70">{tr("Scegli uno stile, poi scrivi direttamente sulla carta.")}</p>
@@ -2781,7 +2796,7 @@ export default function CanvasEditor() {
           <div className="my-auto flex flex-col items-center gap-5">
             {sections.map((s, i) => (
               <Fragment key={s.id}>
-                {i === 6 && <hr className="w-9 border-laguna/60" />}
+                {i === 7 && <hr className="w-9 border-laguna/60" />}
                 <Tip side="right" label={s.label} hint={s.hint}>
                   <button aria-label={s.label} aria-pressed={panel === s.id} onClick={() => setPanel((p) => (p === s.id ? "" : s.id))}
                     className={`glow grid size-12 place-items-center rounded-full transition-all ${focus} ${panel === s.id ? "bg-brand text-white shadow-md" : "text-ink/65 hover:bg-laguna/30 hover:text-ink"}`}>
