@@ -12,6 +12,7 @@ export type Look = {
   corners?: string; two?: boolean; cornerSize?: number; // two: solo arriba a la izquierda y abajo a la derecha
   top?: string; // guirnalda de lado a lado
   back?: string; // dibujo grande y muy suave detrás
+  card?: string; // tarjeta de este color sobre el fondo: el texto va dentro
   band?: number; // franja de color arriba, con los primeros `band` bloques dentro
 };
 type Ink = "ink" | "accent" | "soft" | "on";
@@ -34,7 +35,8 @@ const SMALL: Partial<Record<FontKey, number>> = { caveat: 1.4, cormorant: 1.18, 
 const INSET: Record<string, number> = { "frame-deco": 0.17, "frame-dots": 0.11, "frame-round": 0.165, "frame-floral": 0.19, "frame-filigree": 0.18, "frame-double": 0.16 };
 const NO_BOLD: FontKey[] = ["greatvibes", "pacifico", "satisfy", "bebas", "abril", "dmserif"];
 const LH = 1.2;
-export function buildLibrary(look: Look, blocks: Block[], paper: Paper, measureText: Measure): El[] {
+export function buildLibrary(look: Look, raw: Block[], paper: Paper, measureText: Measure): El[] {
+  const blocks = raw.map((b) => ("s" in b ? { ...b, s: b.s.replace(/ €/g, "\u00a0€") } : b)); // el precio no se separa del «€»
   // Un 3 % de holgura: el lienzo y el navegador no redondean igual, y un renglón de más descolocaría el resto
   const widthOf: Measure = (s, size, font, bold, italic) => measureText(s, size, font, bold && !NO_BOLD.includes(font), italic) * 1.03;
   const linesOf = (s: string, size: number, font: FontKey, w: number, bold?: boolean, italic?: boolean) => {
@@ -104,6 +106,12 @@ export function buildLibrary(look: Look, blocks: Block[], paper: Paper, measureT
     if (!look.two) art(look.corners, e, H - e, c, c, { ...lock, rotation: 270 });
     top = bottom = Math.max(top, short * (W > H ? 0.13 : 0.2));
     mx = Math.max(mx, W > H * 1.2 ? short * 0.24 : short * 0.13);
+  }
+  if (look.card) {
+    const e = short * 0.07;
+    rect(e, e, W - 2 * e, H - 2 * e, look.card, { locked: true, radius: short * 0.04 });
+    mx = Math.max(mx, short * 0.15);
+    top = bottom = Math.max(top, short * 0.14);
   }
   if (look.top) {
     const a = ART.get(look.top)!;

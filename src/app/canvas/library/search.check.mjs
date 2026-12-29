@@ -17,4 +17,7 @@ assert.deepEqual(searchLibrary("carta de restaurante", ix), [0]); // todas las p
 assert.deepEqual(searchLibrary("menu piscina", ix), []);
 assert.deepEqual(searchLibrary("de", ix), []);
 assert.deepEqual(searchLibrary("xyz", ix), []);
+const px = [{ name: "Partido en directo", tags: "futbol" }, { name: "Fiesta", tags: "party noche" }];
+assert.deepEqual(searchLibrary("party", px), [1]); // «party» no es «partido»
+assert.deepEqual(searchLibrary("part", px), [0, 1]);
 console.log("library search: ok");
