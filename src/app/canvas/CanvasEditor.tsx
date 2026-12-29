@@ -2875,7 +2875,9 @@ export default function CanvasEditor() {
       <div className="flex min-h-0 flex-1 md:pointer-events-none md:gap-3">
       {/* Escritorio: carril de iconos y una sección cada vez, como en Canva */}
       {!narrow && <div className={`pointer-events-auto relative z-10 flex self-stretch overflow-hidden md:rounded-2xl md:bg-surface md:shadow-[0_2px_6px_rgb(14_26_43/0.1),0_22px_48px_-12px_rgb(14_26_43/0.38)] md:ring-1 md:ring-laguna/50`}>
-        <nav aria-label={tr("Sezioni")} className="no-scrollbar flex w-20 shrink-0 flex-col items-center gap-0.5 overflow-y-auto px-1.5 py-2.5">
+        <nav aria-label={tr("Sezioni")} className="no-scrollbar flex w-20 shrink-0 flex-col overflow-y-auto px-1.5 py-2.5">
+          {/* my-auto: centrados en la barra y, si no caben, se pueden desplazar desde el primero */}
+          <div className="my-auto flex flex-col items-center gap-0.5">
           {sections.map((s) => {
             const R = RAIL_ICONS[s.id];
             const isOn = panel === s.id;
@@ -2890,6 +2892,7 @@ export default function CanvasEditor() {
               </Fragment>
             );
           })}
+          </div>
         </nav>
         {/* Pegado al carril; con Esc, la X o el icono activo se pliega */}
         <aside aria-label={active.label} inert={!panel} className={`shrink-0 overflow-hidden border-laguna/50 transition-[width] duration-300 ease-out motion-reduce:transition-none ${panel ? "border-l md:w-[260px] lg:w-[276px] xl:w-[316px]" : "w-0"}`}>
