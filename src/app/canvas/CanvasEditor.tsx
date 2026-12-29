@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { createPortal, flushSync } from "react-dom";
-import { Layer, Line, Rect, Shape as KShape, Stage, Text, Transformer } from "react-konva";
+import { Group, Layer, Line, Rect, Shape as KShape, Stage, Text, Transformer } from "react-konva";
 import type Konva from "konva";
 
 /* Fase 1: lienzo con papel A2–A5, elementos básicos y transformador.
@@ -16,11 +16,15 @@ import { readClip, writeClip } from "./clipboard";
 import { adaptPages, fitPage, pageKind, type MenuTemplates } from "./fit";
 import { askConfirm } from "../confirmDialog";
 import { menuToPages, readSavedMenu } from "./menuTemplate";
-import { Block, Brand, chip, chipOn, focus, ColorRow, GradientControls, Icon, ICONS, iconBtn, input, Num, NumInput, primary, Range, secondary, Seg, ShapeIcon, Switch } from "./ui";
-import { ArchiveIcon, FilesIcon, ForkKnifeIcon, GridFourIcon, ImageIcon, LayoutIcon, NotebookIcon, LineSegmentIcon, PaintBrushIcon, PuzzlePieceIcon, QrCodeIcon, RectangleIcon, ShapesIcon, SparkleIcon, StackIcon, TextTIcon, type Icon as PhosphorIcon } from "@phosphor-icons/react";
+import { Block, Brand, chip, chipOn, focus, ColorRow, GradientControls, Icon, ICONS, iconBtn, input, MoreHead, Num, NumInput, PanelHead, primary, Range, secondary, Seg, ShapeIcon, Switch } from "./ui";
+import { ArchiveIcon, FilesIcon, GridFourIcon, ImageIcon, LayoutIcon, NotebookIcon, LineSegmentIcon, PaintBrushIcon, QrCodeIcon, RectangleIcon, ShapesIcon, SparkleIcon, StackIcon, TextTIcon, type Icon as PhosphorIcon } from "@phosphor-icons/react";
 import { Tip } from "./Tip";
 import { applyLast, loadLast, remember, saveLast, type Last } from "./lastUsed";
-import { okQr, type Qr } from "./qr";
+import { okQr, type Qr, qrReadable } from "./qr";
+import { colorsOf, isVector, okTint, recolor, tinted } from "./imageColor";
+import { ImageTint, Swatches } from "./ImageColors";
+import { DECO_CATEGORIES } from "./decoLibrary";
+import { LIBRARY_CATS } from "./library/templates";
 import { QrMaker } from "./QrMaker";
 import { TemplateLibrary } from "./TemplateLibrary";
 import { buildTemplate, cleanMenu } from "./templateBuild";
@@ -31,7 +35,7 @@ import { LANG_KEY, loadLang, makeTr, type Tr } from "./i18n";
 import { BottomBar, BottomSheet, useNarrow } from "./Mobile";
 import { clampMargin, cutOf, fitSheet, readPrintPrefs, savePrintPrefs, type PrintPrefs } from "./printFit";
 import { ImageSearch } from "./ImageSearch";
-import { DecoLibrary } from "./DecoLibrary";
+import { DecoCategories, DecoLibrary, type DecoPick } from "./DecoLibrary";
 import { MAX_PAGES, readPdf, type PdfError } from "./pdfLoad";
 import { okLink, pullLinks, pushLinks } from "./menuLink";
 import { formatPrice } from "../price";
@@ -79,7 +83,7 @@ const touchAnchor = (a: Konva.Rect) => {
 };
 
 // Iconos Phosphor del raíl, por sección
-const RAIL_ICONS: Record<string, PhosphorIcon> = { templates: NotebookIcon, text: TextTIcon, shapes: ShapesIcon, objects: ForkKnifeIcon, parts: PuzzlePieceIcon, images: ImageIcon, qr: QrCodeIcon, ai: SparkleIcon, pages: FilesIcon, sheet: LayoutIcon, layers: StackIcon, archive: ArchiveIcon };
+const RAIL_ICONS: Record<string, PhosphorIcon> = { templates: NotebookIcon, elements: ShapesIcon, text: TextTIcon, images: ImageIcon, qr: QrCodeIcon, ai: SparkleIcon, pages: FilesIcon, sheet: LayoutIcon, layers: StackIcon, archive: ArchiveIcon };
 
 const label = (e: El, tr: Tr) =>
   e.type === "image" && e.qr ? tr("Codice QR") : e.type === "text" ? e.text.split("\n")[0].slice(0, 24) || tr("Testo") : e.type === "shape" ? tr(SHAPES[e.kind].label) : tr({ rect: "Rettangolo", image: "Immagine", tiles: "Maioliche", line: "Linea" }[e.type]);
@@ -96,8 +100,8 @@ function useImage(src: string) {
 
 // La imagen con el degradado a transparente ya aplicado, a pw × ph píxeles. Se guarda la última de cada imagen:
 // mientras no cambien el tamaño ni el degradado, cada repintado la reutiliza
-const fadeCache = new WeakMap<HTMLImageElement, { key: string; cv: HTMLCanvasElement }>();
-function fadedImage(img: HTMLImageElement, pw: number, ph: number, f: Fade) {
+const fadeCache = new WeakMap<HTMLImageElement | HTMLCanvasElement, { key: string; cv: HTMLCanvasElement }>();
+function fadedImage(img: HTMLImageElement | HTMLCanvasElement, pw: number, ph: number, f: Fade) {
   const key = `${pw}x${ph}|${f.dir}|${f.from}`;
   const hit = fadeCache.get(img);
   if (hit?.key === key) return hit.cv;
@@ -137,6 +141,7 @@ function ImageNode({ el, ...rest }: { el: Extract<El, { type: "image" }> } & Kon
       fill="#000"
       sceneFunc={(ctx, shape) => {
         if (!img) return;
+        const pic = el.tint ? tinted(img, el.tint) : img;
         const c = (ctx as unknown as { _context: CanvasRenderingContext2D })._context;
         const [w, h] = [shape.width(), shape.height()];
         const r = Math.max(0, Math.min(el.radius ?? 0, w / 2, h / 2));
@@ -157,8 +162,8 @@ function ImageNode({ el, ...rest }: { el: Extract<El, { type: "image" }> } & Kon
           const m = c.getTransform();
           const pw = Math.max(1, Math.min(4096, Math.ceil(w * Math.hypot(m.a, m.b))));
           const ph = Math.max(1, Math.min(4096, Math.ceil(h * Math.hypot(m.c, m.d))));
-          c.drawImage(fadedImage(img, pw, ph, el.fade), 0, 0, w, h);
-        } else c.drawImage(img, 0, 0, w, h);
+          c.drawImage(fadedImage(pic, pw, ph, el.fade), 0, 0, w, h);
+        } else c.drawImage(pic, 0, 0, w, h);
         c.restore();
       }}
       hitFunc={(ctx, shape) => {
@@ -345,7 +350,7 @@ const cleanPages = (pages: El[][]): El[][] =>
       .filter((e) => e && typeof e === "object" && (e.type !== "shape" || e.kind in SHAPES))
       .map((e) => (e.grad ? { ...e, grad: okGrad(e.grad) } : e))
       .map((e) => (e.inner !== undefined && !/^#[0-9a-f]{6}$/i.test(e.inner) ? { ...e, inner: undefined } : e))
-      .map((e) => (e.type === "image" && e.qr ? { ...e, qr: okQr(e.qr) } : e))
+      .map((e) => (e.type === "image" && (e.qr || e.tint) ? { ...e, qr: okQr(e.qr), tint: okTint(e.tint) } : e))
       .map((e) => (e.type === "text" && e.link ? { ...e, link: okLink(e.link) } : e))
       .map((e) => (e.type === "text" && e.marks ? { ...e, marks: okMarks(e.marks) } : e)),
   );
@@ -814,7 +819,8 @@ export default function CanvasEditor() {
   const [edVer, setEdVer] = useState({ id: "", n: 0 });
   const [edPend, setEdPend] = useState<RunStyle | null>(null); // formato elegido en el cursor para lo que se escriba
   const richRef = useRef<RichHandle>(null);
-  const [panel, setPanel] = useState("text"); // sección abierta junto al carril de iconos (escritorio); "" = ninguna
+  const [sub, setSub] = useState(""); // categoría abierta dentro de «Modelli» o «Elementi»; "" = la portada con todas
+  const [panel, setPanel] = useState("elements"); // sección abierta junto al carril de iconos (escritorio); "" = ninguna
   const narrow = useNarrow(); // móvil: barra y panel inferiores en vez de los laterales
   const [mobile, setMobile] = useState(""); // panel inferior abierto en el móvil: una sección, "props" (el elemento) o "" (ninguno)
   const [multi, setMulti] = useState(false); // modo táctil: tocar suma elementos a la selección
@@ -829,7 +835,7 @@ export default function CanvasEditor() {
   const mulRef = useRef({ mul: 1, max: 1, zoom: 1 });
   // Hueco visible para la hoja (px, sin los paneles). Con un zoom distinto del 100 % se deja medio hueco libre alrededor de la
   // hoja: así el punto que está bajo el ratón puede quedarse quieto también cuando la hoja cabe entera o se zumea junto a un borde
-  const [view, setView] = useState({ w: 0, h: 0 });
+  const [view, setView] = useState({ w: 0, h: 0, mx: 0, mb: 0 });
   const slack = Math.min(mul, maxMul) === 1 ? { x: 0, y: 0 } : { x: Math.round(view.w / 2), y: Math.round(view.h / 2) };
   // Punto de la hoja (en mm) que debe quedarse bajo el dedo/cursor mientras cambia el zoom
   const anchor = useRef<{ cx: number; cy: number; ux: number; uy: number } | null>(null);
@@ -838,6 +844,7 @@ export default function CanvasEditor() {
   const trRef = useRef<Konva.Transformer>(null);
   const layerRef = useRef<Konva.Layer>(null);
   const stageRef = useRef<Konva.Stage>(null);
+  const sheetRef = useRef<HTMLDivElement>(null); // la hoja (el lienzo es algo mayor)
   const [busy, setBusy] = useState(false);
   const [exportError, setExportError] = useState("");
   const [printSrcs, setPrintSrcs] = useState<Band[][]>([]);
@@ -855,6 +862,12 @@ export default function CanvasEditor() {
   const [savedFlash, setSavedFlash] = useState(false);
   const [archiveMsg, setArchiveMsg] = useState("");
   const { w, h } = PAPERS[paper];
+  // El lienzo sobresale de la hoja para que el recuadro de selección y sus tiradores se vean y se usen también fuera de ella.
+  // Nunca más que el sitio que hay hasta el borde: si no, aparecerían barras de desplazamiento
+  const pad = {
+    x: Math.max(0, Math.min(400, Math.floor(Math.max(slack.x, (view.w - w * zoom) / 2) + view.mx) - 1)),
+    y: Math.max(0, Math.min(400, Math.floor(Math.max(slack.y + 24, (view.h - (hist.pages.length > 1 ? 48 : 0) - h * zoom) / 2) + view.mb) - 1)),
+  };
 
   // Las fuentes web se descargan al usarse en el DOM: se piden aquí y se repinta el lienzo al llegar
   // Solo las letras que usa el diseño (hay muchas: las demás bajan al abrir la lista, que muestra cada nombre con su letra)
@@ -881,7 +894,8 @@ export default function CanvasEditor() {
       const vw = el.offsetWidth - px(cs.paddingLeft) - px(cs.paddingRight);
       const vh = el.offsetHeight - px(cs.paddingTop) - px(cs.paddingBottom);
       if (vw <= 0 || vh <= 0) return; // oculto (móvil, otra pestaña)
-      setView((v) => (v.w === vw && v.h === vh ? v : { w: vw, h: vh }));
+      const [mx, mb] = [Math.min(px(cs.paddingLeft), px(cs.paddingRight)), px(cs.paddingBottom)];
+      setView((v) => (v.w === vw && v.h === vh && v.mx === mx && v.mb === mb ? v : { w: vw, h: vh, mx, mb }));
       const byW = (vw - 32) / w;
       const byH = matchMedia("(min-width: 768px)").matches ? (vh - 72 - (hist.pages.length > 1 ? 68 : 0)) / h : Infinity;
       setFit(Math.max(0.3, Math.min(byW, byH)));
@@ -908,7 +922,7 @@ export default function CanvasEditor() {
     const zoomAt = (cx: number, cy: number, to: number) => {
       const next = clamp(to);
       if (!stageRef.current || next === mulRef.current.mul) return;
-      const r = stageRef.current.container().getBoundingClientRect();
+      const r = sheetRef.current!.getBoundingClientRect();
       const z = mulRef.current.zoom;
       anchor.current = { cx, cy, ux: (cx - r.left) / z, uy: (cy - r.top) / z };
       mulRef.current.mul = next; // varios giros de rueda antes de repintar se van sumando
@@ -944,7 +958,7 @@ export default function CanvasEditor() {
     anchor.current = null;
     const m = wrap.current;
     if (!stageRef.current || !m || !view.w) return;
-    const r = stageRef.current.container().getBoundingClientRect();
+    const r = sheetRef.current!.getBoundingClientRect();
     if (a) {
       m.scrollLeft += r.left + a.ux * zoom - a.cx;
       m.scrollTop += r.top + a.uy * zoom - a.cy;
@@ -965,7 +979,7 @@ export default function CanvasEditor() {
     const m = wrap.current!;
     const b = m.getBoundingClientRect();
     const cs = getComputedStyle(m);
-    const r = stageRef.current!.container().getBoundingClientRect();
+    const r = sheetRef.current!.getBoundingClientRect();
     const cx = b.left + parseFloat(cs.paddingLeft) + view.w / 2;
     const cy = b.top + parseFloat(cs.paddingTop) + view.h / 2;
     anchor.current = { cx, cy, ux: (cx - r.left) / zoom, uy: (cy - r.top) / zoom };
@@ -1372,6 +1386,13 @@ export default function CanvasEditor() {
     r.readAsDataURL(file);
   };
 
+  // Decoración: en SVG tal cual (nítida, ligera y con sus colores editables)
+  const decoEl = (p: DecoPick): El => {
+    const width = Math.min(100, w - 20, ((h - 20) * p.w) / p.h);
+    return { id: uid(), type: "image", src: p.src, x: 10, y: 10, width, height: (width * p.h) / p.w, ...common };
+  };
+  const addDeco = (p: DecoPick) => add(decoEl(p));
+
   // Código QR: el seleccionado se cambia en su sitio (mismo tamaño y posición); si no hay ninguno, se añade en el centro
   const saveQr = (qr: Qr, src: string) => {
     if (cur?.type === "image" && cur.qr) {
@@ -1393,7 +1414,7 @@ export default function CanvasEditor() {
     const k = px ? 1 : Math.min(1, Math.sqrt(MAX_PIXELS / (targetW * targetH * n))); // n copias = n veces los píxeles
     tr.visible(false);
     try {
-      return { url: stage.toDataURL({ pixelRatio: (targetW * k) / (w * zoom), mimeType: "image/png" }), dpi: Math.round(dpiMax * k) };
+      return { url: stage.toDataURL({ x: pad.x, y: pad.y, width: w * zoom, height: h * zoom, pixelRatio: (targetW * k) / (w * zoom), mimeType: "image/png" }), dpi: Math.round(dpiMax * k) };
     } finally {
       tr.visible(true);
     }
@@ -1756,6 +1777,7 @@ export default function CanvasEditor() {
         if (typing) t.blur();
         // Primero se quita la selección; sin nada seleccionado, Esc cierra la sección abierta del panel izquierdo
         if (sels.length) setSels([]);
+        else if (sub) setSub("");
         else setPanel("");
         return;
       }
@@ -1881,7 +1903,7 @@ export default function CanvasEditor() {
   // Rectángulo de selección: arrastrar sobre la hoja vacía
   const toMm = (stage: Konva.Stage) => {
     const p = stage.getPointerPosition()!;
-    return { x: p.x / zoom, y: p.y / zoom };
+    return { x: (p.x - pad.x) / zoom, y: (p.y - pad.y) / zoom };
   };
   const emptyHit = (e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => e.target === e.target.getStage() || e.target.name() === "paper";
   const endMarquee = () => {
@@ -1960,6 +1982,17 @@ export default function CanvasEditor() {
   const mTexts = selEls.filter(isText);
   const mFill = selEls.filter(isFill);
   const mShapes = selEls.filter(isShapeLike);
+  const isRaster = (e: El) => e.type === "image" && !e.qr && !isVector(e);
+  const mRaster = selEls.filter(isImg).filter(isRaster);
+  // Los colores de lo seleccionado, sin repetir; al cambiar uno, cambia allí donde aparezca
+  const colorsIn = (a: El[]) => [...new Set(a.filter((x) => sels.includes(x.id) && !x.locked).flatMap(colorsOf))].slice(0, 16);
+  const selColors = sels.length ? colorsIn(els) : [];
+  const recolorSel = (i: number, hex: string) => {
+    setEls((a) => {
+      const from = colorsIn(a)[i];
+      return from && from !== hex.toLowerCase() ? a.map((x) => (sels.includes(x.id) && !x.locked ? recolor(x, from, hex.toLowerCase()) : x)) : a;
+    }, `recolor:${i}`);
+  };
   const mImgs = selEls.filter(isImg);
   // Cajas de los seleccionados en mm (las que usa también «alinear»)
   const boxesOfSel = () => {
@@ -2114,14 +2147,11 @@ export default function CanvasEditor() {
   const canvasBg = { backgroundColor: "#ffffff", "--canvas-dot": "#d3dae6", backgroundImage: `radial-gradient(#c5d3ea 1px, transparent 1px), linear-gradient(135deg, ${tint} 0%, #ffffff 18%, #d6e4ff 34%, #ffffff 46%, #e8defc 60%, #ffffff 72%, #d4f2e8 84%, #ffe3d1 100%)`, backgroundSize: "16px 16px, 400% 400%" } as React.CSSProperties;
   const properties = sels.length > 0 && (
     <div>
-      <div className="bg-brand px-5 pt-6 pb-5 text-white max-md:hidden">
-        <h2 className="truncate font-display text-2xl leading-tight font-bold">{cur ? label(cur, tr) : `${sels.length} ${tr("elementi")}`}</h2>
-        <p className="mt-1.5 text-xs leading-snug text-white/85">{cur ? tr("Elemento selezionato") : tr("Selezione multipla")}</p>
-      </div>
+      {!narrow && <PanelHead title={cur ? label(cur, tr) : `${sels.length} ${tr("elementi")}`} hint={cur ? tr("Elemento selezionato") : tr("Selezione multipla")} onClose={() => { setEditing(null); setSels([]); }} tr={tr} />}
       {cur?.type === "image" && cur.qr && (
         <Block title={tr("Codice QR")}>
           <p className="text-sm break-words text-ink/70">{cur.qr.value}</p>
-          <button type="button" className={`${secondary} w-full justify-center`} onClick={() => { setPanel("qr"); setMobile("qr"); }}>
+          <button type="button" className={`${secondary} w-full justify-center`} onClick={() => { setSub(""); setPanel("qr"); setMobile("qr"); }}>
             <Icon d={ICONS.edit} className="size-4" />
             {tr("Modifica il codice")}
           </button>
@@ -2145,12 +2175,39 @@ export default function CanvasEditor() {
           <Switch checked={!!cur.table} onChange={(v) => patch(cur.id, { table: v })}>{tr("Numero di tavolo (diverso per ogni copia)")}</Switch>
         </Block>
       )}
+      {cur && cur.type !== "image" && (
+        <Block title={tr("Colore")}>
+          <ColorRow value={cur.fill} onChange={(hex) => patch(cur.id, { fill: hex })} tr={tr} label={cur.grad ? tr("Colore iniziale") : tr("Colore")} />
+          {cur.type !== "tiles" && <GradientControls fill={cur.fill} grad={cur.grad} onChange={(g) => patch(cur.id, { grad: g })} tr={tr} />}
+        </Block>
+      )}
+      {cur && (cur.type === "rect" || (cur.type === "shape" && !SHAPES[cur.kind].stroke)) && (
+        <Block title={tr("Riempimento")}>
+          <Seg label={tr("Riempimento")} value={cur.hollow ? "line" : "fill"} onChange={(v) => patch(cur.id, { hollow: v === "line" })} options={[["fill", tr("Pieno")], ["line", tr("Solo bordo")]] as const} />
+          {cur.hollow && <Num label={tr("Spessore bordo (mm)")} value={cur.borderW ?? 1} min={0.1} step={0.1} onChange={(v) => patch(cur.id, { borderW: v })} />}
+          {cur.hollow && <InnerFill value={cur.inner} onChange={(c) => patch(cur.id, { inner: c })} tr={tr} />}
+        </Block>
+      )}
+      {cur?.type === "image" && (
+        <Block title={tr(cur.qr || isVector(cur) ? "Colore" : "Colore dell'immagine")}>
+          {!cur.qr && !isVector(cur) ? <ImageTint key={cur.id} src={cur.src} value={cur.tint} onChange={(tint) => patch(cur.id, { tint })} tr={tr} />
+            : selColors.length === 1 ? <ColorRow value={selColors[0]} onChange={(hex) => recolorSel(0, hex)} tr={tr} label={tr("Colore")} />
+            : <><Swatches colors={selColors} onChange={recolorSel} tr={tr} /><p className="text-xs text-ink/60">{tr("Tocca un colore per cambiarlo.")}</p></>}
+          {cur.qr && !qrReadable(cur.qr.color) && <p role="alert" className="text-sm text-red-600">{tr("Colore troppo chiaro: i telefoni potrebbero non leggerlo. Scegline uno più scuro.")}</p>}
+        </Block>
+      )}
+      {sels.length > 1 && selColors.length > 0 && (
+        <Block title={tr("Colori della selezione")}>
+          <Swatches colors={selColors} onChange={recolorSel} tr={tr} />
+          <p className="text-xs text-ink/60">{tr("Tocca un colore per cambiarlo ovunque nella selezione.")}</p>
+        </Block>
+      )}
       <Block title={tr("Azioni")}>
         <div className="flex flex-wrap gap-1.5">
           <Tip label={tr("Duplica")} hint="Ctrl+D"><button className={iconBtn} aria-label={tr("Duplica")} onClick={duplicateSel}><Icon d={ICONS.copy} className="size-[18px]" /></button></Tip>
           <Tip label={tr("Copia")} hint="Ctrl+C"><button className={iconBtn} aria-label={tr("Copia")} onClick={copySel}><Icon d={ICONS.clip} className="size-[18px]" /></button></Tip>
           <Tip label={tr("Incolla")} hint="Ctrl+V"><button className={iconBtn} aria-label={tr("Incolla")} disabled={!hasClip} onClick={pasteClip}><Icon d={ICONS.paste} className="size-[18px]" /></button></Tip>
-          <Tip label={tr("Salva come complemento")} hint={tr("Lo ritrovi in ogni progetto")}><button className={iconBtn} aria-label={tr("Salva come complemento")} onClick={() => { setPanel("parts"); setMobile("parts"); }}><Icon d={ICONS.puzzle} className="size-[18px]" /></button></Tip>
+          <Tip label={tr("Salva come complemento")} hint={tr("Lo ritrovi in ogni progetto")}><button className={iconBtn} aria-label={tr("Salva come complemento")} onClick={() => { setSub("parts"); setPanel("elements"); setMobile("elements"); }}><Icon d={ICONS.puzzle} className="size-[18px]" /></button></Tip>
           {sels.length > 1 && <Tip label={tr("Raggruppa")} hint={tr("Ctrl+G: si spostano insieme")}><button className={iconBtn} aria-label={tr("Raggruppa")} onClick={group}><Icon d={ICONS.group} className="size-[18px]" /></button></Tip>}
           {selEls.some((x) => x.group) && <Tip label={tr(sels.length === 1 ? "Togli dal gruppo" : "Separa")} hint={sels.length === 1 ? tr("Gli altri restano uniti") : tr("Ctrl+Maiusc+G")}><button className={iconBtn} aria-label={tr(sels.length === 1 ? "Togli dal gruppo" : "Separa")} onClick={ungroup}><Icon d={ICONS.ungroup} className="size-[18px]" /></button></Tip>}
           <Tip label={tr("Blocca")} hint={tr("Non si sposta né si seleziona")}><button className={iconBtn} aria-label={tr("Blocca")} onClick={lockSel}><Icon d={ICONS.lock} className="size-[18px]" /></button></Tip>
@@ -2191,9 +2248,14 @@ export default function CanvasEditor() {
             </Block>
           )}
           {mFill.length > 0 && (
-            <Block title={tr("Colore")}>
+            <Block title={tr("Tutto dello stesso colore")}>
               <ColorRow value={mFill[0].fill} onChange={(hex) => putSel(isFill, { fill: hex })} tr={tr} label={mFill[0].grad ? tr("Colore iniziale") : tr("Colore")} />
               <GradientControls fill={mFill[0].fill} grad={mFill[0].grad} onChange={(g) => putSel(isFill, { grad: g })} tr={tr} />
+            </Block>
+          )}
+          {mRaster.length > 0 && (
+            <Block title={tr("Colore dell'immagine")}>
+              <ImageTint key={mRaster[0].id} src={mRaster[0].src} value={mRaster[0].tint} onChange={(tint) => putSel(isRaster, { tint })} tr={tr} />
             </Block>
           )}
           {mImgs.length > 0 && (
@@ -2219,19 +2281,6 @@ export default function CanvasEditor() {
             {cur.type !== "text" && <Num label={tr("Altezza (mm)")} value={cur.height} min={1} onChange={(v) => patch(cur.id, { height: v })} />}
             <Num label={tr("Rotazione (°)")} value={cur.rotation} onChange={(v) => patch(cur.id, { rotation: v })} />
           </div>
-        </Block>
-      )}
-      {cur && (cur.type === "rect" || (cur.type === "shape" && !SHAPES[cur.kind].stroke)) && (
-        <Block title={tr("Riempimento")}>
-          <Seg label={tr("Riempimento")} value={cur.hollow ? "line" : "fill"} onChange={(v) => patch(cur.id, { hollow: v === "line" })} options={[["fill", tr("Pieno")], ["line", tr("Solo bordo")]] as const} />
-          {cur.hollow && <Num label={tr("Spessore bordo (mm)")} value={cur.borderW ?? 1} min={0.1} step={0.1} onChange={(v) => patch(cur.id, { borderW: v })} />}
-          {cur.hollow && <InnerFill value={cur.inner} onChange={(c) => patch(cur.id, { inner: c })} tr={tr} />}
-        </Block>
-      )}
-      {cur && cur.type !== "image" && (
-        <Block title={tr("Colore")}>
-          <ColorRow value={cur.fill} onChange={(hex) => patch(cur.id, { fill: hex })} tr={tr} label={cur.grad ? tr("Colore iniziale") : tr("Colore")} />
-          {cur.type !== "tiles" && <GradientControls fill={cur.fill} grad={cur.grad} onChange={(g) => patch(cur.id, { grad: g })} tr={tr} />}
         </Block>
       )}
       {imageCorners && <Block title={tr("Bordi dell'immagine")}>{imageCorners}</Block>}
@@ -2278,33 +2327,9 @@ export default function CanvasEditor() {
     { id: "dotted", name: tr("Punteggiata"), hint: tr("Per guidare l'occhio fino al prezzo"), icon: ICONS.dots },
   ];
 
-  // Secciones del editor: carril de iconos en escritorio; en móvil se apilan todas en la pestaña «Strumenti»
-  const sections = [
-    { id: "templates", label: tr("Modelli"), hint: tr("Design pronti da cambiare a piacere"), icon: ICONS.pages, body: (
-      <>
-        <p className="text-sm text-ink/70">{tr("Scegline uno e cambia i testi. Si adatta al foglio che stai usando.")}</p>
-        <TemplateLibrary paper={paper} lang={lang} tr={tr} onPick={addLibrary} />
-      </>
-    ) },
-    { id: "text", label: tr("Testo"), hint: tr("Titoli e paragrafi da scrivere sulla carta"), icon: ICONS.text, body: (
-      <>
-        <p className="text-sm text-ink/70">{tr("Scegli uno stile, poi scrivi direttamente sulla carta.")}</p>
-        {textPresets.map((p) => {
-          const make = () => newText({ ...p.o, text: tr("Testo"), width: Math.min(p.o.width ?? 100, w - 40) });
-          // Al pasar por encima (o con el foco), el texto aparece ya en la hoja, translúcido, donde se añadiría
-          const show = () => setGhost({ ...placed(make(), els), id: "__ghost", locked: true, opacity: 0.55 });
-          return (
-          <button key={p.name} className={`flex w-full flex-col items-start gap-0.5 rounded-lg border border-laguna bg-surface px-3 py-3 text-left glow lift hover:border-mare hover:bg-laguna/15 ${focus}`}
-            onMouseEnter={show} onFocus={show} onMouseLeave={() => setGhost(null)} onBlur={() => setGhost(null)}
-            onClick={() => { setGhost(null); const t = make(); add(t); freshText.current = t.id; setMobile(""); setEditing(t.id); }}>
-            <span className={p.cls}>{p.name}</span>
-            <span className="text-xs text-ink/70">{p.hint}</span>
-          </button>
-          );
-        })}
-      </>
-    ) },
-    { id: "shapes", label: tr("Forme"), hint: tr("Rettangoli, cerchi e linee"), icon: ICONS.rect, body: (
+  const quick = `glow lift grid aspect-square place-items-center rounded-lg bg-laguna/20 hover:bg-laguna/35 ${focus}`;
+  const decoCat = DECO_CATEGORIES.find((k) => k.id === sub);
+  const shapesBody = (
       <>
         <p className="text-sm text-ink/70">{tr("Scegli una forma e trascina sulla carta per disegnarla. Maiusc la mantiene proporzionata.")}</p>
         <div className="grid grid-cols-2 gap-2">
@@ -2324,8 +2349,8 @@ export default function CanvasEditor() {
           ))}
         </div>
       </>
-    ) },
-    { id: "objects", label: tr("Oggetti"), hint: tr("Icone di caffè, vino, posate e altro"), icon: SHAPES.utensils.d, body: (
+  );
+  const objectsBody = (
       <>
         <p className="text-sm text-ink/70">{tr("Icone semplici: scegline una e trascina sulla carta per disegnarla. Poi cambia colore e misura.")}</p>
         <div className="grid grid-cols-2 gap-2">
@@ -2338,8 +2363,8 @@ export default function CanvasEditor() {
           ))}
         </div>
       </>
-    ) },
-    { id: "parts", label: tr("Complementi"), hint: tr("Forme unite da riusare nei prossimi progetti"), icon: ICONS.puzzle, body: (
+  );
+  const partsBody = (
       <>
         <p className="text-sm text-ink/70">{tr("Disegna alcune forme, selezionale insieme e salvale qui come complemento: le ritrovi in ogni progetto.")}</p>
         <div className="space-y-2 rounded-lg bg-laguna/20 p-3">
@@ -2374,6 +2399,61 @@ export default function CanvasEditor() {
           </ul>
         )}
       </>
+  );
+  // Secciones del editor: carril de iconos en escritorio; en móvil se apilan todas en la pestaña «Strumenti»
+  const sections = [
+    { id: "templates", label: tr("Modelli"), hint: tr("Design pronti da cambiare a piacere"), icon: ICONS.pages, body: (
+      <>
+        <TemplateLibrary key={sub} paper={paper} lang={lang} tr={tr} cat={sub} onOpen={setSub} onPick={addLibrary} />
+      </>
+    ) },
+    { id: "elements", label: tr("Elementi"), hint: tr("Forme, icone e decorazioni"), icon: ICONS.rect, body: sub === "shapes" ? shapesBody : sub === "objects" ? objectsBody : sub === "parts" ? partsBody : decoCat ? (
+      <DecoLibrary key={sub} cat={sub} onPick={addDeco} tr={tr} onPreview={(p) => setGhost(p ? { ...placed(decoEl(p), els), id: "__ghost", locked: true, opacity: 0.55 } : null)} />
+    ) : (
+      <>
+        <section aria-label={tr("Forme")} className="space-y-2">
+          <MoreHead title={tr("Forme")} more={tr("Vedi tutto")} onMore={() => setSub("shapes")} />
+          <div className="grid grid-cols-4 gap-2">
+            {shapes.slice(0, 4).map((x) => (
+              <button key={x.id} type="button" title={x.name} aria-label={x.name} aria-pressed={tool?.id === x.id} className={`${quick}${on(x.id)}`} onClick={() => pickTool(x.id)} {...previewTool(x.id)}><Icon d={x.icon} className="size-7 text-mare" /></button>
+            ))}
+          </div>
+        </section>
+        <section aria-label={tr("Icone")} className="space-y-2">
+          <MoreHead title={tr("Icone")} more={tr("Vedi tutto")} onMore={() => setSub("objects")} />
+          <div className="grid grid-cols-4 gap-2">
+            {kinds(true).slice(0, 4).map((k) => (
+              <button key={k} type="button" title={tr(SHAPES[k].label)} aria-label={tr(SHAPES[k].label)} aria-pressed={tool?.id === k} className={`${quick}${on(k)}`} onClick={() => pickTool(k)} {...previewTool(k)}><ShapeIcon kind={k} className="size-7 text-mare" /></button>
+            ))}
+          </div>
+        </section>
+        <section aria-label={tr("Decorazioni")} className="space-y-2">
+          <h3 className="text-sm font-bold">{tr("Decorazioni")}</h3>
+          <DecoCategories onOpen={setSub} lang={lang} />
+        </section>
+        <section aria-label={tr("Complementi")} className="space-y-2">
+          <MoreHead title={tr("Complementi")} more={partList.length ? `${tr("Vedi tutto")} (${partList.length})` : tr("Apri")} onMore={() => setSub("parts")} />
+          <p className="text-xs text-ink/60">{tr("Forme unite da riusare nei prossimi progetti")}</p>
+        </section>
+      </>
+    ) },
+    { id: "text", label: tr("Testo"), hint: tr("Titoli e paragrafi da scrivere sulla carta"), icon: ICONS.text, body: (
+      <>
+        <p className="text-sm text-ink/70">{tr("Scegli uno stile, poi scrivi direttamente sulla carta.")}</p>
+        {textPresets.map((p) => {
+          const make = () => newText({ ...p.o, text: tr("Testo"), width: Math.min(p.o.width ?? 100, w - 40) });
+          // Al pasar por encima (o con el foco), el texto aparece ya en la hoja, translúcido, donde se añadiría
+          const show = () => setGhost({ ...placed(make(), els), id: "__ghost", locked: true, opacity: 0.55 });
+          return (
+          <button key={p.name} className={`flex w-full flex-col items-start gap-0.5 rounded-lg border border-laguna bg-surface px-3 py-3 text-left glow lift hover:border-mare hover:bg-laguna/15 ${focus}`}
+            onMouseEnter={show} onFocus={show} onMouseLeave={() => setGhost(null)} onBlur={() => setGhost(null)}
+            onClick={() => { setGhost(null); const t = make(); add(t); freshText.current = t.id; setMobile(""); setEditing(t.id); }}>
+            <span className={p.cls}>{p.name}</span>
+            <span className="text-xs text-ink/70">{p.hint}</span>
+          </button>
+          );
+        })}
+      </>
     ) },
     { id: "images", label: tr("Immagini"), hint: tr("Foto e loghi"), icon: ICONS.image, body: (
       <>
@@ -2383,25 +2463,6 @@ export default function CanvasEditor() {
           {tr("Carica un'immagine")}
           <input type="file" accept="image/*" className="sr-only" onChange={(e) => { addImage(e.target.files?.[0]); e.target.value = ""; }} />
         </label>
-        <hr className="border-laguna/50" />
-        <h3 className="text-[13px] font-semibold">{tr("Decorazioni")}</h3>
-        <p className="-mt-2 text-xs text-ink/60">{tr("Disegni pronti per qualsiasi design: scegli il colore e tocca per aggiungerli.")}</p>
-        <DecoLibrary onPick={addImage} tr={tr} lang={lang}
-          onPreview={(p) => {
-            // Translúcida en la hoja, donde y como se añadiría (mismo tamaño que «Carica un'immagine»)
-            if (!p) return setGhost(null);
-            const width = Math.min(100, w - 20);
-            setGhost({ ...placed({ id: "__ghost", type: "image", src: p.src, x: 10, y: 10, width, height: (width * p.h) / p.w, ...common }, els), id: "__ghost", locked: true, opacity: 0.55 });
-          }} />
-        <hr className="border-laguna/50" />
-        <h3 className="text-[13px] font-semibold">{tr("Bordi dell'immagine")}</h3>
-        {imageCorners ?? <p className="text-sm text-ink/70">{tr("Seleziona un'immagine per arrotondarne gli angoli.")}</p>}
-        {imageFade && (
-          <>
-            <h3 className="text-[13px] font-semibold">{tr("Dissolvenza")}</h3>
-            {imageFade}
-          </>
-        )}
         <hr className="border-laguna/50" />
         <h3 className="text-[13px] font-semibold">{tr("Cerca sul web")}</h3>
         <ImageSearch onPick={addImage} tr={tr} lang={lang} />
@@ -2451,6 +2512,102 @@ export default function CanvasEditor() {
               <button type="button" className={iconBtn} aria-label={tr("Pagina successiva")} title={tr("Pagina successiva")} disabled={page === hist.pages.length - 1} onClick={() => goPage(page + 1)}><Icon d={ICONS.right} /></button>
             </figcaption>
           </figure>
+      </>
+    ) },
+    { id: "layers", label: tr("Livelli"), hint: tr("Ordine, visibilità e blocco degli elementi"), icon: ICONS.layers, body: (
+      <>
+          {sels.length === 0 && <p className="text-sm text-ink/70 lg:hidden">{hint}</p>}
+          {(() => {
+            // La hoja agrupa todos los elementos: al elegirla se seleccionan todos (los no bloqueados) y se mueven juntos sobre el papel
+            const free = els.filter((x) => !x.locked && x.visible).map((x) => x.id);
+            const on = free.length > 0 && free.every((i) => sels.includes(i));
+            return (
+              <button type="button" disabled={!free.length} aria-pressed={on} title={tr("Seleziona tutti gli elementi del foglio per spostarli insieme")}
+                className={`glow -mx-2 mb-1.5 flex w-[calc(100%+1rem)] items-center gap-2 rounded-lg px-2 py-2 text-left text-sm font-semibold disabled:opacity-50 ${focus} ${on ? "bg-laguna/40" : ""}`}
+                onClick={() => { setEditing(null); setSels(on ? [] : free); }}>
+                <Icon d={ICONS.pages} className="size-4 shrink-0" />
+                <span className="flex-1 truncate">{tr("Foglio")} {paper}</span>
+                <span className="text-xs font-normal text-ink/55">{els.length}</span>
+              </button>
+            );
+          })()}
+          <ul className="-mx-2 ml-1 space-y-1.5 border-l border-laguna/70 pl-2">
+            {(() => {
+              const shown = [...els].reverse();
+              const others = layerDrag ? shown.filter((x) => x.id !== layerDrag.id) : shown;
+              // Grupos: número por orden de aparición; los del mismo grupo seguidos van en un bloque con cabecera y sangría
+              const gNum = new Map<string, number>();
+              for (const x of shown) if (x.group && !gNum.has(x.group)) gNum.set(x.group, gNum.size + 1);
+              return shown.map((e, j) => {
+                const held = layerDrag?.id === e.id;
+                const g = e.group;
+                const first = !!g && shown[j - 1]?.group !== g;
+                const last = !!g && shown[j + 1]?.group !== g;
+                const runIds = first ? shown.slice(j).filter((x, k, arr) => arr.slice(0, k + 1).every((y) => y.group === g)).map((x) => x.id) : [];
+                const gOn = first && runIds.every((i) => sels.includes(i));
+                // Las demás filas se apartan con suavidad para dejar hueco donde caerá la arrastrada; esta sigue al puntero
+                const i = others.indexOf(e);
+                const shift = layerDrag && !held ? (i + (i >= layerDrag.to ? 1 : 0) - j) * layerDrag.h : 0;
+                return (
+              <Fragment key={e.id}>
+              {first && (
+                // Cabecera del grupo: separa el bloque del resto y, al pulsarla, selecciona el grupo entero
+                <li aria-hidden={!!layerDrag} className={`${j && !shown[j - 1].group ? "!mt-2.5 border-t border-laguna/80 pt-2" : j ? "!mt-2.5" : ""} ${layerDrag ? "opacity-40" : ""}`}>
+                  <button type="button" aria-pressed={gOn} title={tr("Seleziona il gruppo")}
+                    className={`glow flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-xs font-semibold tracking-wide text-mare uppercase ${focus} ${gOn ? "bg-laguna/40" : ""}`}
+                    onClick={(ev) => pick(e.id, ev.shiftKey || ev.ctrlKey || ev.metaKey)}>
+                    <Icon d={ICONS.group} className="size-4 shrink-0" />
+                    <span className="flex-1">{tr("Gruppo")} {gNum.get(g!)}</span>
+                    <span className="font-normal normal-case text-ink/55">{runIds.length} {tr("elementi")}</span>
+                  </button>
+                </li>
+              )}
+              <li data-id={e.id}
+                style={held ? { transform: `translateY(${layerDrag.dy}px) scale(1.03)` } : shift ? { transform: `translateY(${shift}px)` } : undefined}
+                className={`glow flex items-center gap-0.5 rounded-lg px-2 py-0.5 ${g ? "ml-2.5 rounded-l-none border-l-2 border-mare/60" : ""} ${sels.includes(e.id) || held ? "bg-laguna/40" : ""} ${held ? "relative z-10 bg-surface shadow-[0_12px_28px_-10px_rgb(14_26_43/0.45)] ring-1 ring-mare/60" : "motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out"}`}>
+                <button title={tr("Trascina per cambiare livello")} className={`min-w-0 flex-1 cursor-grab truncate rounded-md py-1.5 text-left text-sm active:cursor-grabbing ${focus} ${e.visible ? "" : "text-ink/40 line-through"}`}
+                  onPointerDown={(ev) => {
+                    if (ev.button !== 0) return;
+                    layerPress.current = { id: e.id, y: ev.clientY, moved: false };
+                    ev.currentTarget.setPointerCapture(ev.pointerId);
+                    const li = ev.currentTarget.closest("li");
+                    // al pulsar, la fila ya se levanta (se ve que está cogida) aunque aún no se mueva
+                    setLayerDrag({ id: e.id, to: j, dy: 0, h: (li?.offsetHeight ?? 40) + 6 });
+                  }}
+                  onPointerMove={(ev) => {
+                    const p = layerPress.current;
+                    if (!p || (!p.moved && Math.abs(ev.clientY - p.y) < 5)) return;
+                    p.moved = true;
+                    const ul = ev.currentTarget.closest("ul");
+                    if (ul) setLayerDrag((d) => d && { ...d, to: layerTarget(ul, p.id, ev.clientY), dy: ev.clientY - p.y });
+                  }}
+                  onPointerUp={() => {
+                    const p = layerPress.current;
+                    layerPress.current = null;
+                    if (p?.moved && layerDrag) { moveLayer(p.id, layerDrag.to); layerClickBlock.current = true; }
+                    setLayerDrag(null);
+                  }}
+                  onPointerCancel={() => { layerPress.current = null; setLayerDrag(null); }}
+                  onClick={(ev) => { if (layerClickBlock.current) { layerClickBlock.current = false; return; } const add = ev.shiftKey || ev.ctrlKey || ev.metaKey; if (!add && sels.length > 1 && sels.includes(e.id)) setSels([e.id]); else pick(e.id, add); }}>
+                  <span aria-hidden className="mr-2 inline-grid size-5 place-items-center align-[-5px] text-ink/60">
+                    {e.type === "text" ? <TextTIcon size={16} weight="bold" />
+                      : e.type === "image" ? <ImageIcon size={16} weight="fill" />
+                      : e.type === "line" ? <LineSegmentIcon size={16} weight="bold" />
+                      : e.type === "tiles" ? <GridFourIcon size={16} weight="fill" />
+                      : e.type === "shape" ? <ShapeIcon kind={e.kind} className="size-4" />
+                      : <RectangleIcon size={16} weight="fill" />}
+                  </span>
+                  {label(e, tr)}
+                </button>
+                <button title={tr("Mostra o nascondi")} aria-label={tr("Mostra o nascondi")} aria-pressed={!e.visible} className="glow glow-soft grid size-8 place-items-center rounded-md text-ink/60 hover:bg-laguna/30 hover:text-ink" onClick={() => patch(e.id, { visible: !e.visible })}><Icon d={e.visible ? ICONS.eye : ICONS.eyeOff} className="size-4" /></button>
+                <button title={tr("Blocca o sblocca")} aria-label={tr("Blocca o sblocca")} aria-pressed={e.locked} className="glow glow-soft grid size-8 place-items-center rounded-md text-ink/60 hover:bg-laguna/30 hover:text-ink" onClick={() => patch(e.id, { locked: !e.locked })}><Icon d={e.locked ? ICONS.lock : ICONS.unlock} className="size-4" /></button>
+              </li>
+              {last && shown[j + 1] && <li aria-hidden className="!mt-2.5 h-px bg-laguna/80" />}
+              </Fragment>
+                );
+              });
+            })()}
+          </ul>
       </>
     ) },
     { id: "sheet", label: tr("Foglio"), hint: tr("Carta, copie e numeri di tavolo"), icon: ICONS.sheet, body: (
@@ -2575,102 +2732,6 @@ export default function CanvasEditor() {
           )}
       </>
     ) },
-    { id: "layers", label: tr("Livelli"), hint: tr("Ordine, visibilità e blocco degli elementi"), icon: ICONS.layers, body: (
-      <>
-          {sels.length === 0 && <p className="text-sm text-ink/70 lg:hidden">{hint}</p>}
-          {(() => {
-            // La hoja agrupa todos los elementos: al elegirla se seleccionan todos (los no bloqueados) y se mueven juntos sobre el papel
-            const free = els.filter((x) => !x.locked && x.visible).map((x) => x.id);
-            const on = free.length > 0 && free.every((i) => sels.includes(i));
-            return (
-              <button type="button" disabled={!free.length} aria-pressed={on} title={tr("Seleziona tutti gli elementi del foglio per spostarli insieme")}
-                className={`glow -mx-2 mb-1.5 flex w-[calc(100%+1rem)] items-center gap-2 rounded-lg px-2 py-2 text-left text-sm font-semibold disabled:opacity-50 ${focus} ${on ? "bg-laguna/40" : ""}`}
-                onClick={() => { setEditing(null); setSels(on ? [] : free); }}>
-                <Icon d={ICONS.pages} className="size-4 shrink-0" />
-                <span className="flex-1 truncate">{tr("Foglio")} {paper}</span>
-                <span className="text-xs font-normal text-ink/55">{els.length}</span>
-              </button>
-            );
-          })()}
-          <ul className="-mx-2 ml-1 space-y-1.5 border-l border-laguna/70 pl-2">
-            {(() => {
-              const shown = [...els].reverse();
-              const others = layerDrag ? shown.filter((x) => x.id !== layerDrag.id) : shown;
-              // Grupos: número por orden de aparición; los del mismo grupo seguidos van en un bloque con cabecera y sangría
-              const gNum = new Map<string, number>();
-              for (const x of shown) if (x.group && !gNum.has(x.group)) gNum.set(x.group, gNum.size + 1);
-              return shown.map((e, j) => {
-                const held = layerDrag?.id === e.id;
-                const g = e.group;
-                const first = !!g && shown[j - 1]?.group !== g;
-                const last = !!g && shown[j + 1]?.group !== g;
-                const runIds = first ? shown.slice(j).filter((x, k, arr) => arr.slice(0, k + 1).every((y) => y.group === g)).map((x) => x.id) : [];
-                const gOn = first && runIds.every((i) => sels.includes(i));
-                // Las demás filas se apartan con suavidad para dejar hueco donde caerá la arrastrada; esta sigue al puntero
-                const i = others.indexOf(e);
-                const shift = layerDrag && !held ? (i + (i >= layerDrag.to ? 1 : 0) - j) * layerDrag.h : 0;
-                return (
-              <Fragment key={e.id}>
-              {first && (
-                // Cabecera del grupo: separa el bloque del resto y, al pulsarla, selecciona el grupo entero
-                <li aria-hidden={!!layerDrag} className={`${j && !shown[j - 1].group ? "!mt-2.5 border-t border-laguna/80 pt-2" : j ? "!mt-2.5" : ""} ${layerDrag ? "opacity-40" : ""}`}>
-                  <button type="button" aria-pressed={gOn} title={tr("Seleziona il gruppo")}
-                    className={`glow flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-xs font-semibold tracking-wide text-mare uppercase ${focus} ${gOn ? "bg-laguna/40" : ""}`}
-                    onClick={(ev) => pick(e.id, ev.shiftKey || ev.ctrlKey || ev.metaKey)}>
-                    <Icon d={ICONS.group} className="size-4 shrink-0" />
-                    <span className="flex-1">{tr("Gruppo")} {gNum.get(g!)}</span>
-                    <span className="font-normal normal-case text-ink/55">{runIds.length} {tr("elementi")}</span>
-                  </button>
-                </li>
-              )}
-              <li data-id={e.id}
-                style={held ? { transform: `translateY(${layerDrag.dy}px) scale(1.03)` } : shift ? { transform: `translateY(${shift}px)` } : undefined}
-                className={`glow flex items-center gap-0.5 rounded-lg px-2 py-0.5 ${g ? "ml-2.5 rounded-l-none border-l-2 border-mare/60" : ""} ${sels.includes(e.id) || held ? "bg-laguna/40" : ""} ${held ? "relative z-10 bg-surface shadow-[0_12px_28px_-10px_rgb(14_26_43/0.45)] ring-1 ring-mare/60" : "motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out"}`}>
-                <button title={tr("Trascina per cambiare livello")} className={`min-w-0 flex-1 cursor-grab truncate rounded-md py-1.5 text-left text-sm active:cursor-grabbing ${focus} ${e.visible ? "" : "text-ink/40 line-through"}`}
-                  onPointerDown={(ev) => {
-                    if (ev.button !== 0) return;
-                    layerPress.current = { id: e.id, y: ev.clientY, moved: false };
-                    ev.currentTarget.setPointerCapture(ev.pointerId);
-                    const li = ev.currentTarget.closest("li");
-                    // al pulsar, la fila ya se levanta (se ve que está cogida) aunque aún no se mueva
-                    setLayerDrag({ id: e.id, to: j, dy: 0, h: (li?.offsetHeight ?? 40) + 6 });
-                  }}
-                  onPointerMove={(ev) => {
-                    const p = layerPress.current;
-                    if (!p || (!p.moved && Math.abs(ev.clientY - p.y) < 5)) return;
-                    p.moved = true;
-                    const ul = ev.currentTarget.closest("ul");
-                    if (ul) setLayerDrag((d) => d && { ...d, to: layerTarget(ul, p.id, ev.clientY), dy: ev.clientY - p.y });
-                  }}
-                  onPointerUp={() => {
-                    const p = layerPress.current;
-                    layerPress.current = null;
-                    if (p?.moved && layerDrag) { moveLayer(p.id, layerDrag.to); layerClickBlock.current = true; }
-                    setLayerDrag(null);
-                  }}
-                  onPointerCancel={() => { layerPress.current = null; setLayerDrag(null); }}
-                  onClick={(ev) => { if (layerClickBlock.current) { layerClickBlock.current = false; return; } const add = ev.shiftKey || ev.ctrlKey || ev.metaKey; if (!add && sels.length > 1 && sels.includes(e.id)) setSels([e.id]); else pick(e.id, add); }}>
-                  <span aria-hidden className="mr-2 inline-grid size-5 place-items-center align-[-5px] text-ink/60">
-                    {e.type === "text" ? <TextTIcon size={16} weight="bold" />
-                      : e.type === "image" ? <ImageIcon size={16} weight="fill" />
-                      : e.type === "line" ? <LineSegmentIcon size={16} weight="bold" />
-                      : e.type === "tiles" ? <GridFourIcon size={16} weight="fill" />
-                      : e.type === "shape" ? <ShapeIcon kind={e.kind} className="size-4" />
-                      : <RectangleIcon size={16} weight="fill" />}
-                  </span>
-                  {label(e, tr)}
-                </button>
-                <button title={tr("Mostra o nascondi")} aria-label={tr("Mostra o nascondi")} aria-pressed={!e.visible} className="glow glow-soft grid size-8 place-items-center rounded-md text-ink/60 hover:bg-laguna/30 hover:text-ink" onClick={() => patch(e.id, { visible: !e.visible })}><Icon d={e.visible ? ICONS.eye : ICONS.eyeOff} className="size-4" /></button>
-                <button title={tr("Blocca o sblocca")} aria-label={tr("Blocca o sblocca")} aria-pressed={e.locked} className="glow glow-soft grid size-8 place-items-center rounded-md text-ink/60 hover:bg-laguna/30 hover:text-ink" onClick={() => patch(e.id, { locked: !e.locked })}><Icon d={e.locked ? ICONS.lock : ICONS.unlock} className="size-4" /></button>
-              </li>
-              {last && shown[j + 1] && <li aria-hidden className="!mt-2.5 h-px bg-laguna/80" />}
-              </Fragment>
-                );
-              });
-            })()}
-          </ul>
-      </>
-    ) },
     { id: "archive", label: tr("File"), hint: tr("Importa, esporta e salva i design"), icon: ICONS.archive, body: (
       <>
           {hasMenu && <button className={`${primary} w-full`} disabled={busy} onClick={() => importMenu()}>
@@ -2721,6 +2782,7 @@ export default function CanvasEditor() {
     ) },
   ];
   const active = sections.find((s) => s.id === panel) ?? sections[0];
+  const subTitle = ({ shapes: tr("Forme"), objects: tr("Icone"), parts: tr("Complementi") } as Record<string, string>)[sub] ?? decoCat?.[lang] ?? LIBRARY_CATS.find((k) => k.id === sub)?.[lang] ?? "";
   const section = sections.find((s) => s.id === mobile); // la del panel inferior del móvil
   const editEl = els.find((x): x is Extract<El, { type: "text" }> => x.id === editing && x.type === "text");
   // Colores del diseño (todas las páginas y la hoja) para el selector de color: el más usado primero
@@ -2732,13 +2794,7 @@ export default function CanvasEditor() {
     add(bg);
     add(bgGrad?.to);
     for (const pg of hist.pages)
-      for (const e of pg) {
-        if ("fill" in e) add(e.fill);
-        add(e.grad?.to);
-        add(e.inner);
-        if (e.type === "rect") add(e.stroke);
-        if (e.type === "text") e.marks?.forEach((m) => add(m.fill));
-      }
+      for (const e of pg) colorsOf(e).forEach(add);
     return [...n].sort((a, b) => b[1] - a[1]).map(([c]) => c);
   })();
 
@@ -2816,37 +2872,37 @@ export default function CanvasEditor() {
 
       <div className="flex min-h-0 flex-1 md:pointer-events-none md:gap-3">
       {/* Escritorio: carril de iconos y una sección cada vez, como en Canva */}
-      {!narrow && <div className="relative z-10 flex gap-3">
-        <nav aria-label={tr("Sezioni")} className="no-scrollbar pointer-events-auto flex max-h-full w-[76px] shrink-0 flex-col items-center self-center overflow-x-hidden overflow-y-auto py-4 md:rounded-2xl md:bg-surface md:shadow-[0_2px_6px_rgb(14_26_43/0.1),0_22px_48px_-12px_rgb(14_26_43/0.38)] md:ring-1 md:ring-laguna/50">
-          <div className="my-auto flex flex-col items-center gap-3">
-            {sections.map((s, i) => (
+      {!narrow && <div className={`pointer-events-auto relative z-10 flex self-stretch overflow-hidden md:rounded-2xl md:bg-surface md:shadow-[0_2px_6px_rgb(14_26_43/0.1),0_22px_48px_-12px_rgb(14_26_43/0.38)] md:ring-1 md:ring-laguna/50`}>
+        <nav aria-label={tr("Sezioni")} className="no-scrollbar flex w-20 shrink-0 flex-col items-center gap-0.5 overflow-y-auto px-1.5 py-2.5">
+          {sections.map((s) => {
+            const R = RAIL_ICONS[s.id];
+            const isOn = panel === s.id;
+            return (
               <Fragment key={s.id}>
-                {i === 8 && <hr className="w-9 border-laguna/60" />}
-                <Tip side="right" label={s.label} hint={s.hint}>
-                  <button aria-label={s.label} aria-pressed={panel === s.id} onClick={() => setPanel((p) => (p === s.id ? "" : s.id))}
-                    className={`glow grid size-12 place-items-center rounded-full transition-all ${focus} ${panel === s.id ? "bg-brand text-white shadow-md" : "text-ink/65 hover:bg-laguna/30 hover:text-ink"}`}>
-                    {(() => { const R = RAIL_ICONS[s.id]; return <R size={26} weight="fill" aria-hidden />; })()}
-                  </button>
-                </Tip>
+                {s.id === "pages" && <hr className="my-1.5 w-9 shrink-0 border-laguna/60" />}
+                <button type="button" title={s.hint} aria-pressed={isOn} onClick={() => { setSub(""); setPanel(isOn ? "" : s.id); }}
+                  className={`glow glow-soft group flex w-full shrink-0 flex-col items-center gap-1 rounded-xl py-1.5 text-[11px] leading-tight transition-colors ${focus} ${isOn ? "font-bold text-ink" : "font-medium text-ink/65 hover:text-ink"}`}>
+                  <span className={`grid h-8 w-12 place-items-center rounded-full transition-colors ${isOn ? "bg-brand text-white shadow-md" : "group-hover:bg-laguna/35"}`}><R size={22} weight="fill" aria-hidden /></span>
+                  {s.label}
+                </button>
               </Fragment>
-            ))}
-          </div>
+            );
+          })}
         </nav>
-        {/* Mide lo que su contenido; con Esc o pulsando el icono activo se cierra (fundido y desplazamiento) */}
-        <aside aria-label={active.label} inert={!panel} className={`no-scrollbar max-h-full w-[248px] shrink-0 self-center overflow-y-auto transition-[translate,opacity] duration-300 ease-out motion-reduce:transition-none lg:w-[264px] ${panel ? "pointer-events-auto" : "-translate-x-4 opacity-0"} md:rounded-2xl md:bg-surface md:shadow-[0_2px_6px_rgb(14_26_43/0.1),0_22px_48px_-12px_rgb(14_26_43/0.38)] md:ring-1 md:ring-laguna/50`}>
-          <div className="bg-brand px-5 pt-6 pb-5 text-white">
-            <h2 className="font-display text-2xl leading-tight font-bold">{active.label}</h2>
-            <p className="mt-1.5 text-xs leading-snug text-white/85">{active.hint}</p>
+        {/* Pegado al carril; con Esc, la X o el icono activo se pliega */}
+        <aside aria-label={active.label} inert={!panel} className={`shrink-0 overflow-hidden border-laguna/50 transition-[width] duration-300 ease-out motion-reduce:transition-none ${panel ? "border-l md:w-[260px] lg:w-[276px] xl:w-[316px]" : "w-0"}`}>
+          <div key={panel + sub} className="no-scrollbar h-full overflow-y-auto md:w-[260px] lg:w-[276px] xl:w-[316px]">
+            <PanelHead title={subTitle || active.label} hint={subTitle ? undefined : active.hint} onBack={subTitle ? () => setSub("") : undefined} onClose={() => setPanel("")} tr={tr} />
+            <form className="space-y-5 px-5 py-5" onSubmit={(e) => e.preventDefault()}>{active.body}</form>
+            <div className="border-t border-laguna/50 lg:hidden">{properties}</div>
           </div>
-          <form className="space-y-5 px-5 py-5" onSubmit={(e) => e.preventDefault()}>{active.body}</form>
-          <div className="border-t border-laguna/50 lg:hidden">{properties}</div>
         </aside>
       </div>}
       {sels.length === 0 && !editing && !(narrow && (mobile || tool)) && (
         // Notas y comentarios: solo con nada seleccionado (entonces no hay panel derecho), abajo a la derecha
         <NotesDock notes={notes} onChange={setNotes} tr={tr} lang={lang} className="right-4 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:right-8 md:bottom-6" />
       )}
-      <main ref={wrap} style={canvasBg} className={`canvas-drift canvas min-w-0 flex-1 overflow-auto px-4 pt-13 pb-32 md:pointer-events-auto md:fixed md:inset-0 md:z-0 md:block md:pt-[116px] md:pr-6 md:pb-6 md:pl-[372px] lg:pr-[316px] lg:pl-[388px]`}>
+      <main ref={wrap} style={canvasBg} className={`canvas-drift canvas min-w-0 flex-1 overflow-auto px-4 pt-13 pb-32 md:pointer-events-auto md:fixed md:inset-0 md:z-0 md:block md:pt-[116px] md:pr-6 md:pb-6 md:pl-[376px] lg:pr-[316px] lg:pl-[392px] xl:pl-[432px]`}>
         {/* Tan ancho como lo que se desplaza: así lo «sticky» se queda en su sitio también al moverse en horizontal */}
         <div className="w-max min-w-full">
         {/* sticky dentro de la zona que se desplaza (no fixed): las bolas quedan dentro de su caja, como en el editor principal */}
@@ -2871,11 +2927,14 @@ export default function CanvasEditor() {
         )}
         {/* m-auto centra la hoja cuando cabe y deja desplazarse cuando es mayor que el área (justify-center la cortaría) */}
         <div className="flex" style={{ minHeight: view.h - (hist.pages.length > 1 ? 48 : 0), padding: `${slack.y + 24}px ${slack.x}px` }}>
-        <div className="relative m-auto h-fit shrink-0 shadow-[var(--sheet-shadow)]" style={tool ? { cursor: "crosshair", touchAction: "none" } : undefined}>
+        <div ref={sheetRef} className="relative m-auto shrink-0 shadow-[var(--sheet-shadow)]" style={{ width: w * zoom, height: h * zoom, ...(tool ? { cursor: "crosshair", touchAction: "none" } : {}) }}>
           <Stage
             ref={stageRef}
-            width={w * zoom}
-            height={h * zoom}
+            style={{ position: "absolute", left: -pad.x, top: -pad.y }}
+            x={pad.x}
+            y={pad.y}
+            width={w * zoom + 2 * pad.x}
+            height={h * zoom + 2 * pad.y}
             scaleX={zoom}
             scaleY={zoom}
             onMouseDown={(e) => {
@@ -2937,6 +2996,8 @@ export default function CanvasEditor() {
           >
             <Layer ref={layerRef}>
               <Rect name="paper" width={w} height={h} {...fillGrad(bg, bgGrad, w, h)} />
+              {/* Los elementos solo se ven dentro de la hoja; el recuadro de selección (abajo), también fuera */}
+              <Group clipX={0} clipY={0} clipWidth={w} clipHeight={h}>
               {(draftEl ? [...viewEls, draftEl] : viewEls).map((el) => {
                 const props = {
                   id: el.id,
@@ -2986,6 +3047,7 @@ export default function CanvasEditor() {
                 if (el.type === "shape") return <ShapeNode key={el.id} el={el} {...props} />;
                 return <ImageNode key={el.id} el={el} {...props} />;
               })}
+              </Group>
               {guides.v.map((x) => <Line key={"v" + x} points={[x, 0, x, h]} stroke={PALETTE[1].hex} strokeWidth={1.2 / zoom} dash={[4 / zoom, 3 / zoom]} listening={false} />)}
               {guides.h.map((y) => <Line key={"h" + y} points={[0, y, w, y]} stroke={PALETTE[1].hex} strokeWidth={1.2 / zoom} dash={[4 / zoom, 3 / zoom]} listening={false} />)}
               {marquee && <Rect x={marquee.x} y={marquee.y} width={marquee.w} height={marquee.h} fill={PALETTE[1].hex} opacity={0.18} stroke={PALETTE[1].hex} strokeWidth={1 / zoom} listening={false} />}
@@ -3070,7 +3132,7 @@ export default function CanvasEditor() {
       )}
       {narrow && fontPop}
       {narrow && sheetUp && (
-        <BottomSheet key={mobile} title={section ? section.label : cur ? label(cur, tr) : `${sels.length} ${tr("elementi")}`} closeLabel={tr("Chiudi")} onClose={() => setMobile("")}>
+        <BottomSheet key={mobile + sub} back={section && subTitle ? { label: tr("Indietro"), onClick: () => setSub("") } : undefined} title={section ? subTitle || section.label : cur ? label(cur, tr) : `${sels.length} ${tr("elementi")}`} closeLabel={tr("Chiudi")} onClose={() => setMobile("")}>
           {section ? (
             <form className="space-y-5 px-5 py-4" onSubmit={(e) => e.preventDefault()}>
               {section.body}
@@ -3102,7 +3164,7 @@ export default function CanvasEditor() {
       ) : (
         <BottomBar key="sections" label={tr("Sezioni")} items={sections.map((x) => {
           const R = RAIL_ICONS[x.id];
-          return { id: x.id, label: x.label, icon: <R size={22} weight="fill" aria-hidden />, on: mobile === x.id, onClick: () => { setTool(null); setMobile((m) => (m === x.id ? "" : x.id)); } };
+          return { id: x.id, label: x.label, icon: <R size={22} weight="fill" aria-hidden />, on: mobile === x.id, onClick: () => { setTool(null); setSub(""); setMobile((m) => (m === x.id ? "" : x.id)); } };
         })} />
       ))}
     </div>

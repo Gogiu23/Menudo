@@ -5,7 +5,7 @@ import { FreeSvg, useFontsTick } from "./FreeSvg";
 import type { Tr } from "./i18n";
 import { findTemplates, LIBRARY_CATS, makePage, type Template } from "./library/templates";
 import { type El, fontFamily, type FontKey, PAPER_WHITE, PAPERS, type Paper } from "./model";
-import { focus, Icon, ICONS, input } from "./ui";
+import { focus, Icon, ICONS, input, MoreHead } from "./ui";
 
 let ctx: CanvasRenderingContext2D | null = null;
 // Ancho real del texto (se mide a 100 px y se escala)
@@ -49,35 +49,43 @@ function Thumb({ x, paper, lang, fonts, onPick }: { x: Template; paper: Paper; l
 
 /* Plantillas listas con buscador. Las miniaturas son la página de verdad, ya compuesta para el papel elegido: lo que se ve es lo
    que se añade. Va sin <form> (la sección ya está dentro de uno). */
-export function TemplateLibrary({ paper, lang, tr, onPick }: { paper: Paper; lang: "it" | "es"; tr: Tr; onPick: (page: El[]) => void }) {
+export function TemplateLibrary({ paper, lang, tr, cat, onOpen, onPick }: { paper: Paper; lang: "it" | "es"; tr: Tr; cat: string; onOpen: (cat: string) => void; onPick: (page: El[]) => void }) {
   const [q, setQ] = useState("");
-  const [cat, setCat] = useState("");
   const fonts = useFontsTick();
   const found = findTemplates(q, cat);
   const { w, h } = PAPERS[paper];
+  const cols = w > h * 1.2 ? "grid-cols-1" : "grid-cols-2";
   return (
-    <div role="search" className="space-y-3">
+    <div role="search" className="space-y-4">
       <div className="glow glow-soft relative rounded-lg">
         <Icon d={ICONS.search} className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink/50" />
         <input className={`${input} pl-9`} type="search" aria-label={tr("Cerca modelli")} placeholder={tr("Es. wifi, Natale, vini")} value={q}
           onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && e.preventDefault()} />
       </div>
-      <div role="radiogroup" aria-label={tr("Categorie")} className="flex flex-wrap gap-1.5">
-        {[{ id: "", it: "Tutti", es: "Todas" }, ...LIBRARY_CATS].map((k) => (
-          <button key={k.id} type="button" role="radio" aria-checked={cat === k.id} onClick={() => setCat(k.id)}
-            className={`glow glow-soft rounded-full px-3 py-1 text-sm ring-1 transition ${focus} ${cat === k.id ? "bg-brand font-semibold text-white ring-brand" : "bg-surface ring-laguna hover:bg-laguna/30"}`}>
-            {k[lang]}
-          </button>
-        ))}
-      </div>
-      <p className="text-xs text-ink/60" aria-live="polite">{found.length ? `${found.length} ${tr(found.length === 1 ? "modello" : "modelli")}` : tr("Nessun modello trovato. Prova con un'altra parola o crealo con l'IA.")}</p>
-      <ul className={`grid gap-3 ${w > h * 1.2 ? "grid-cols-1" : "grid-cols-2"}`}>
-        {found.map((x) => (
-          <li key={x.id}>
-            <Thumb x={x} paper={paper} lang={lang} fonts={fonts} onPick={onPick} />
-          </li>
-        ))}
-      </ul>
+      {!cat && !q.trim() ? LIBRARY_CATS.map((k) => {
+        const all = findTemplates("", k.id);
+        return (
+          <section key={k.id} aria-label={k[lang]} className="space-y-2">
+            <MoreHead title={k[lang]} more={`${tr("Vedi tutto")} (${all.length})`} onMore={() => onOpen(k.id)} />
+            <ul className={`grid gap-3 ${cols}`}>
+              {all.slice(0, 2).map((x) => (
+                <li key={x.id}><Thumb x={x} paper={paper} lang={lang} fonts={fonts} onPick={onPick} /></li>
+              ))}
+            </ul>
+          </section>
+        );
+      }) : (
+        <>
+        <p className="text-xs text-ink/60" aria-live="polite">{found.length ? `${found.length} ${tr(found.length === 1 ? "modello" : "modelli")}` : tr("Nessun modello trovato. Prova con un'altra parola o crealo con l'IA.")}</p>
+        <ul className={`grid gap-3 ${cols}`}>
+          {found.map((x) => (
+            <li key={x.id}>
+              <Thumb x={x} paper={paper} lang={lang} fonts={fonts} onPick={onPick} />
+            </li>
+          ))}
+        </ul>
+        </>
+      )}
     </div>
   );
 }

@@ -273,3 +273,28 @@ export function Num({ label, value, min, step = 1, onChange }: { label: string; 
     </label>
   );
 }
+
+// Título de un grupo del panel con su «ver todo»
+export function MoreHead({ title, more, onMore }: { title: string; more: string; onMore: () => void }) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <h3 className="text-sm font-bold">{title}</h3>
+      <button type="button" aria-label={`${title}: ${more}`} onClick={onMore} className={`glow glow-soft -mr-1.5 shrink-0 rounded-md px-1.5 py-1 text-xs font-semibold text-ink/65 hover:bg-laguna/30 hover:text-ink ${focus}`}>{more} ›</button>
+    </div>
+  );
+}
+
+// Cabecera de un panel: título y, según el caso, volver o cerrar
+export function PanelHead({ title, hint, onBack, onClose, tr }: { title: string; hint?: string; onBack?: () => void; onClose?: () => void; tr: Tr }) {
+  const b = `glow glow-soft grid size-9 shrink-0 place-items-center rounded-lg text-ink/65 hover:bg-laguna/30 hover:text-ink ${focus}`;
+  return (
+    <div className="sticky top-0 z-10 flex items-center gap-1.5 border-b border-laguna/50 bg-surface py-3 pr-3 pl-5 has-[[data-back]]:pl-3">
+      {onBack && <button type="button" data-back aria-label={tr("Indietro")} title={tr("Indietro")} className={b} onClick={onBack}><Icon d={ICONS.left} className="size-5" /></button>}
+      <div className="min-w-0 flex-1 py-0.5">
+        <h2 className="truncate font-display text-lg leading-tight font-bold">{title}</h2>
+        {hint && <p className="mt-0.5 text-xs leading-snug text-ink/60">{hint}</p>}
+      </div>
+      {onClose && <button type="button" aria-label={tr("Chiudi")} title={tr("Chiudi")} className={b} onClick={onClose}><Icon d="M6 6l12 12M18 6L6 18" className="size-5" /></button>}
+    </div>
+  );
+}

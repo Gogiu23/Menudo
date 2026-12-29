@@ -167,7 +167,9 @@ export type RectEl = Base & { type: "rect"; fill: string; radius: number; stroke
 // "radial": opaca en el centro y transparente hacia los bordes
 export type FadeDir = "down" | "up" | "right" | "left" | "radial";
 export type Fade = { dir: FadeDir; from: number };
-export type ImageEl = Base & { type: "image"; src: string; radius?: number; fade?: Fade; qr?: Qr }; // radius: esquinas redondeadas, en mm
+// Color puesto a una foto o un PNG: «tone» conserva luces y sombras; «solid», solo la silueta
+export type Tint = { mode: "tone" | "solid"; color: string };
+export type ImageEl = Base & { type: "image"; src: string; radius?: number; fade?: Fade; qr?: Qr; tint?: Tint }; // radius: esquinas redondeadas, en mm
 // Recta del degradado lineal en una caja w × h: de (x1, y1), opaco, a (x2, y2), transparente
 export function fadeLine(f: Fade, w: number, h: number): [number, number, number, number] {
   const k = f.from;

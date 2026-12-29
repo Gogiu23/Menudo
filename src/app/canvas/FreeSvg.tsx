@@ -157,7 +157,19 @@ function ElSvg({ el, uid, table }: { el: El; uid: string; table?: string }) {
               <mask id={`${uid}m`} maskUnits="userSpaceOnUse" x="0" y="0" width={el.width} height={el.height}><rect width={el.width} height={el.height} fill={`url(#${uid}g)`} /></mask>
             </defs>
           )}
-          <image href={el.src} width={el.width} height={el.height} preserveAspectRatio="none" clipPath={r > 0 ? `url(#${uid}c)` : undefined} mask={f ? `url(#${uid}m)` : undefined} />
+          <g clipPath={r > 0 ? `url(#${uid}c)` : undefined} mask={f ? `url(#${uid}m)` : undefined}>
+            {el.tint ? (
+              // Teñida (igual que en el lienzo, imageColor.ts): el color con la silueta de la imagen y, encima, blanco según su claridad
+              <>
+                <defs>
+                  <mask id={`${uid}a`} style={{ maskType: "alpha" }} maskUnits="userSpaceOnUse" x="0" y="0" width={el.width} height={el.height}><image href={el.src} width={el.width} height={el.height} preserveAspectRatio="none" /></mask>
+                  {el.tint.mode === "tone" && <mask id={`${uid}l`} maskUnits="userSpaceOnUse" x="0" y="0" width={el.width} height={el.height}><image href={el.src} width={el.width} height={el.height} preserveAspectRatio="none" /></mask>}
+                </defs>
+                <rect width={el.width} height={el.height} fill={el.tint.color} mask={`url(#${uid}a)`} />
+                {el.tint.mode === "tone" && <rect width={el.width} height={el.height} fill="#fff" mask={`url(#${uid}l)`} />}
+              </>
+            ) : <image href={el.src} width={el.width} height={el.height} preserveAspectRatio="none" />}
+          </g>
         </>
       );
     }

@@ -32,7 +32,7 @@ export function BottomBar({ label, items, lead }: { label: string; items: BarIte
 }
 
 // Panel desde abajo, encima de la barra. Se cierra con la X o deslizando la cabecera hacia abajo
-export function BottomSheet({ title, closeLabel, onClose, children }: { title: string; closeLabel: string; onClose: () => void; children: React.ReactNode }) {
+export function BottomSheet({ title, closeLabel, back, onClose, children }: { title: string; closeLabel: string; back?: { label: string; onClick: () => void }; onClose: () => void; children: React.ReactNode }) {
   const [dy, setDy] = useState(0);
   const from = useRef<number | null>(null);
   const end = () => {
@@ -52,6 +52,11 @@ export function BottomSheet({ title, closeLabel, onClose, children }: { title: s
         onPointerMove={(e) => from.current !== null && setDy(Math.max(0, e.clientY - from.current))}
         onPointerUp={end} onPointerCancel={end}>
         <span aria-hidden className="absolute top-1.5 left-1/2 h-1 w-10 -translate-x-1/2 rounded-full bg-laguna" />
+        {back && (
+          <button type="button" aria-label={back.label} onClick={back.onClick} className={`-ml-3 grid size-11 place-items-center rounded-lg text-ink/70 ${focus}`}>
+            <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M15 5l-7 7 7 7" /></svg>
+          </button>
+        )}
         <h2 className="min-w-0 flex-1 truncate font-display text-base font-bold">{title}</h2>
         <button type="button" aria-label={closeLabel} onClick={onClose} className={`grid size-11 place-items-center rounded-lg text-ink/70 ${focus}`}>
           <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="M6 6l12 12M18 6L6 18" /></svg>

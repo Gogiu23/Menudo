@@ -1,33 +1,43 @@
 "use client";
 
 import { useState } from "react";
-import { DECO_CATEGORIES, DECO_COLORS, decoSvg, decoUrl, type Deco } from "./decoLibrary";
+import { DECO_CATEGORIES, DECO_COLORS, decoUrl, type Deco } from "./decoLibrary";
 import type { Tr } from "./i18n";
 import { focus } from "./ui";
 
-/* Galería de decoraciones: categorías, color y dibujos listos. Un clic y el dibujo va a la hoja como imagen transparente. */
+export type DecoPick = { src: string; w: number; h: number };
+const checker = "bg-[repeating-conic-gradient(#e5eef0_0_25%,#fff_0_50%)] bg-[length:16px_16px]";
+
+// Las categorías, cada una con una muestra: al tocar una se abre
+export function DecoCategories({ onOpen, lang }: { onOpen: (id: string) => void; lang: string }) {
+  const [c, a] = DECO_COLORS[0];
+  return (
+    <div className="grid grid-cols-2 gap-2.5">
+      {DECO_CATEGORIES.map((k) => (
+        <button key={k.id} type="button" onClick={() => onOpen(k.id)} className={`glow glow-soft overflow-hidden rounded-xl bg-surface text-left ring-1 ring-laguna transition hover:ring-2 hover:ring-mare ${focus}`}>
+          <span className="flex h-16 items-center justify-center gap-2 bg-[#f1f6f9] px-3 py-2.5">
+            {k.items.slice(0, k.items[0].w > k.items[0].h * 2 ? 1 : 2).map((x) => (
+              // eslint-disable-next-line @next/next/no-img-element -- SVG propio generado aquí
+              <img key={x.id} src={decoUrl(x, c, a)} alt="" className="max-h-full min-w-0 flex-1 object-contain" />
+            ))}
+          </span>
+          <span className="block px-2.5 py-2 text-[13px] leading-tight font-semibold">{lang === "es" ? k.es : k.it}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/* Los dibujos de una categoría. Un clic y va a la hoja, en SVG: nítido a cualquier tamaño y con cada color editable. */
 // onPreview: el dibujo bajo el ratón (o con el foco), para verlo en la hoja antes de añadirlo; null al salir
-export function DecoLibrary({ onPick, onPreview, tr, lang }: { onPick: (f: File) => void; onPreview?: (p: { src: string; w: number; h: number } | null) => void; tr: Tr; lang: string }) {
-  const [cat, setCat] = useState(DECO_CATEGORIES[0].id);
+export function DecoLibrary({ cat, onPick, onPreview, tr }: { cat: string; onPick: (p: DecoPick) => void; onPreview?: (p: DecoPick | null) => void; tr: Tr }) {
   const [col, setCol] = useState(0);
   const [c, a] = DECO_COLORS[col];
-  const items = DECO_CATEGORIES.find((x) => x.id === cat)!.items;
-  const pick = (x: Deco) => {
-    onPreview?.(null);
-    onPick(new File([decoSvg(x, c, a)], `${x.id}.svg`, { type: "image/svg+xml" }));
-  };
-  const show = (x: Deco) => onPreview?.({ src: decoUrl(x, c, a, 2), w: x.w, h: x.h });
+  const items = DECO_CATEGORIES.find((x) => x.id === cat)?.items ?? [];
+  const make = (x: Deco): DecoPick => ({ src: decoUrl(x, c, a, 4), w: x.w, h: x.h });
   return (
-    <div className="space-y-3">
-      <div role="radiogroup" aria-label={tr("Categorie")} className="flex flex-wrap gap-1.5">
-        {DECO_CATEGORIES.map((k) => (
-          <button key={k.id} type="button" role="radio" aria-checked={cat === k.id} onClick={() => setCat(k.id)}
-            className={`glow glow-soft rounded-full px-3 py-1 text-sm ring-1 ring-laguna transition ${focus} ${cat === k.id ? "bg-brand font-semibold text-white ring-brand" : "bg-surface hover:bg-laguna/30"}`}>
-            {lang === "es" ? k.es : k.it}
-          </button>
-        ))}
-      </div>
-      <div role="radiogroup" aria-label={tr("Colore")} className="flex flex-wrap gap-1.5">
+    <div className="space-y-4">
+      <div role="radiogroup" aria-label={tr("Colore")} className="flex flex-wrap gap-2">
         {DECO_COLORS.map(([x, y], i) => (
           <button key={x} type="button" role="radio" aria-checked={col === i} aria-label={`${tr("Colore")} ${i + 1}`} onClick={() => setCol(i)}
             className={`size-7 rounded-full ring-1 ring-ink/20 transition ${focus} ${col === i ? "ring-2 ring-mare ring-offset-2" : "hover:scale-110"}`}
@@ -36,13 +46,14 @@ export function DecoLibrary({ onPick, onPreview, tr, lang }: { onPick: (f: File)
       </div>
       <div className="grid grid-cols-3 gap-2" onMouseLeave={() => onPreview?.(null)} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && onPreview?.(null)}>
         {items.map((x) => (
-          <button key={x.id} type="button" aria-label={tr("Aggiungi immagine")} onClick={() => pick(x)} onMouseEnter={() => show(x)} onFocus={() => show(x)}
-            className={`glow glow-soft grid aspect-square place-items-center rounded-lg bg-[repeating-conic-gradient(#e5eef0_0_25%,#fff_0_50%)] bg-[length:16px_16px] p-2 ring-1 ring-laguna transition hover:ring-2 hover:ring-mare ${focus}`}>
+          <button key={x.id} type="button" aria-label={tr("Aggiungi immagine")} onClick={() => { onPreview?.(null); onPick(make(x)); }} onMouseEnter={() => onPreview?.(make(x))} onFocus={() => onPreview?.(make(x))}
+            className={`glow glow-soft grid aspect-square place-items-center rounded-lg ${checker} p-2 ring-1 ring-laguna transition hover:ring-2 hover:ring-mare ${focus}`}>
             {/* eslint-disable-next-line @next/next/no-img-element -- SVG propio generado aquí */}
             <img src={decoUrl(x, c, a)} alt="" className="max-h-full max-w-full object-contain" />
           </button>
         ))}
       </div>
+      <p className="text-xs text-ink/60">{tr("Dopo averlo aggiunto puoi cambiare ogni colore dal pannello del disegno.")}</p>
     </div>
   );
 }
