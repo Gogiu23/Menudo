@@ -17,9 +17,11 @@ import { adaptPages, fitPage, pageKind, type MenuTemplates } from "./fit";
 import { askConfirm } from "../confirmDialog";
 import { menuToPages, readSavedMenu } from "./menuTemplate";
 import { Block, Brand, chip, chipOn, focus, ColorRow, GradientControls, Icon, ICONS, iconBtn, input, Num, NumInput, primary, Range, secondary, Seg, ShapeIcon, Switch } from "./ui";
-import { ArchiveIcon, FilesIcon, ForkKnifeIcon, GridFourIcon, ImageIcon, LayoutIcon, NotebookIcon, LineSegmentIcon, PaintBrushIcon, PuzzlePieceIcon, RectangleIcon, ShapesIcon, SparkleIcon, StackIcon, TextTIcon, type Icon as PhosphorIcon } from "@phosphor-icons/react";
+import { ArchiveIcon, FilesIcon, ForkKnifeIcon, GridFourIcon, ImageIcon, LayoutIcon, NotebookIcon, LineSegmentIcon, PaintBrushIcon, PuzzlePieceIcon, QrCodeIcon, RectangleIcon, ShapesIcon, SparkleIcon, StackIcon, TextTIcon, type Icon as PhosphorIcon } from "@phosphor-icons/react";
 import { Tip } from "./Tip";
 import { applyLast, loadLast, remember, saveLast, type Last } from "./lastUsed";
+import { okQr, type Qr } from "./qr";
+import { QrMaker } from "./QrMaker";
 import { TemplateLibrary } from "./TemplateLibrary";
 import { buildTemplate, cleanMenu } from "./templateBuild";
 import { defaultSpec, parseSpec } from "./templateSpec";
@@ -77,10 +79,10 @@ const touchAnchor = (a: Konva.Rect) => {
 };
 
 // Iconos Phosphor del raíl, por sección
-const RAIL_ICONS: Record<string, PhosphorIcon> = { templates: NotebookIcon, text: TextTIcon, shapes: ShapesIcon, objects: ForkKnifeIcon, parts: PuzzlePieceIcon, images: ImageIcon, ai: SparkleIcon, pages: FilesIcon, sheet: LayoutIcon, layers: StackIcon, archive: ArchiveIcon };
+const RAIL_ICONS: Record<string, PhosphorIcon> = { templates: NotebookIcon, text: TextTIcon, shapes: ShapesIcon, objects: ForkKnifeIcon, parts: PuzzlePieceIcon, images: ImageIcon, qr: QrCodeIcon, ai: SparkleIcon, pages: FilesIcon, sheet: LayoutIcon, layers: StackIcon, archive: ArchiveIcon };
 
 const label = (e: El, tr: Tr) =>
-  e.type === "text" ? e.text.split("\n")[0].slice(0, 24) || tr("Testo") : e.type === "shape" ? tr(SHAPES[e.kind].label) : tr({ rect: "Rettangolo", image: "Immagine", tiles: "Maioliche", line: "Linea" }[e.type]);
+  e.type === "image" && e.qr ? tr("Codice QR") : e.type === "text" ? e.text.split("\n")[0].slice(0, 24) || tr("Testo") : e.type === "shape" ? tr(SHAPES[e.kind].label) : tr({ rect: "Rettangolo", image: "Immagine", tiles: "Maioliche", line: "Linea" }[e.type]);
 
 function useImage(src: string) {
   const [img, setImg] = useState<HTMLImageElement>();
@@ -343,6 +345,7 @@ const cleanPages = (pages: El[][]): El[][] =>
       .filter((e) => e && typeof e === "object" && (e.type !== "shape" || e.kind in SHAPES))
       .map((e) => (e.grad ? { ...e, grad: okGrad(e.grad) } : e))
       .map((e) => (e.inner !== undefined && !/^#[0-9a-f]{6}$/i.test(e.inner) ? { ...e, inner: undefined } : e))
+      .map((e) => (e.type === "image" && e.qr ? { ...e, qr: okQr(e.qr) } : e))
       .map((e) => (e.type === "text" && e.link ? { ...e, link: okLink(e.link) } : e))
       .map((e) => (e.type === "text" && e.marks ? { ...e, marks: okMarks(e.marks) } : e)),
   );
@@ -1369,6 +1372,16 @@ export default function CanvasEditor() {
     r.readAsDataURL(file);
   };
 
+  // Código QR: el seleccionado se cambia en su sitio (mismo tamaño y posición); si no hay ninguno, se añade en el centro
+  const saveQr = (qr: Qr, src: string) => {
+    if (cur?.type === "image" && cur.qr) {
+      patch(cur.id, { src, qr });
+      return setMobile("");
+    }
+    const size = Math.min(45, w * 0.4, h * 0.4);
+    add({ id: uid(), type: "image", src, qr, x: (w - size) / 2, y: (h - size) / 2, width: size, height: size, ...common });
+  };
+
   // Dibuja la hoja entera a ~300 ppp (menos si superaría el límite de píxeles) sin las maniglie
   const render = (n: number, dpiMax = DPI) => {
     const stage = stageRef.current!;
@@ -2105,6 +2118,15 @@ export default function CanvasEditor() {
         <h2 className="truncate font-display text-2xl leading-tight font-bold">{cur ? label(cur, tr) : `${sels.length} ${tr("elementi")}`}</h2>
         <p className="mt-1.5 text-xs leading-snug text-white/85">{cur ? tr("Elemento selezionato") : tr("Selezione multipla")}</p>
       </div>
+      {cur?.type === "image" && cur.qr && (
+        <Block title={tr("Codice QR")}>
+          <p className="text-sm break-words text-ink/70">{cur.qr.value}</p>
+          <button type="button" className={`${secondary} w-full justify-center`} onClick={() => { setPanel("qr"); setMobile("qr"); }}>
+            <Icon d={ICONS.edit} className="size-4" />
+            {tr("Modifica il codice")}
+          </button>
+        </Block>
+      )}
       {cur?.type === "text" && (
         <Block title={tr("Testo")}>
           <button className={`${secondary} w-full justify-center`} onClick={() => { setMobile(""); setEditing(cur.id); }}>
@@ -2384,6 +2406,9 @@ export default function CanvasEditor() {
         <h3 className="text-[13px] font-semibold">{tr("Cerca sul web")}</h3>
         <ImageSearch onPick={addImage} tr={tr} lang={lang} />
       </>
+    ) },
+    { id: "qr", label: tr("Codice QR"), hint: tr("Link, Wi-Fi, telefono… da leggere con il telefono"), icon: ICONS.image, body: (
+      <QrMaker key={cur?.type === "image" && cur.qr ? cur.id : "new"} initial={cur?.type === "image" ? cur.qr : undefined} tr={tr} onSave={saveQr} onNew={() => setSels([])} />
     ) },
     { id: "ai", label: tr("IA"), hint: tr("Crea un modello con l'intelligenza artificiale"), icon: ICONS.sparkles, body: (
       <>
@@ -2793,10 +2818,10 @@ export default function CanvasEditor() {
       {/* Escritorio: carril de iconos y una sección cada vez, como en Canva */}
       {!narrow && <div className="relative z-10 flex gap-3">
         <nav aria-label={tr("Sezioni")} className="no-scrollbar pointer-events-auto flex max-h-full w-[76px] shrink-0 flex-col items-center self-center overflow-x-hidden overflow-y-auto py-4 md:rounded-2xl md:bg-surface md:shadow-[0_2px_6px_rgb(14_26_43/0.1),0_22px_48px_-12px_rgb(14_26_43/0.38)] md:ring-1 md:ring-laguna/50">
-          <div className="my-auto flex flex-col items-center gap-5">
+          <div className="my-auto flex flex-col items-center gap-3">
             {sections.map((s, i) => (
               <Fragment key={s.id}>
-                {i === 7 && <hr className="w-9 border-laguna/60" />}
+                {i === 8 && <hr className="w-9 border-laguna/60" />}
                 <Tip side="right" label={s.label} hint={s.hint}>
                   <button aria-label={s.label} aria-pressed={panel === s.id} onClick={() => setPanel((p) => (p === s.id ? "" : s.id))}
                     className={`glow grid size-12 place-items-center rounded-full transition-all ${focus} ${panel === s.id ? "bg-brand text-white shadow-md" : "text-ink/65 hover:bg-laguna/30 hover:text-ink"}`}>

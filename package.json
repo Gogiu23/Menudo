@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "check": "node --no-warnings src/app/price.check.mjs && node --no-warnings src/app/canvas/menuLink.check.mjs && node --no-warnings src/app/canvas/menuConvert.check.mjs && node --no-warnings src/app/canvas/fit.check.mjs && node --no-warnings src/app/canvas/relayout.check.mjs && node --no-warnings src/app/canvas/paper.check.mjs && node --no-warnings src/app/canvas/printFit.check.mjs && node --no-warnings src/app/canvas/library/search.check.mjs"
+    "check": "node --no-warnings src/app/price.check.mjs && node --no-warnings src/app/canvas/menuLink.check.mjs && node --no-warnings src/app/canvas/menuConvert.check.mjs && node --no-warnings src/app/canvas/fit.check.mjs && node --no-warnings src/app/canvas/relayout.check.mjs && node --no-warnings src/app/canvas/paper.check.mjs && node --no-warnings src/app/canvas/printFit.check.mjs && node --no-warnings src/app/canvas/library/search.check.mjs && node --no-warnings src/app/canvas/qr.check.mjs"
   },
   "dependencies": {
     "@phosphor-icons/react": "^2.1.10",
@@ -15,6 +15,7 @@
     "next": "16.5.3",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",
+    "qrcode-generator": "^2.0.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-konva": "^19.3.2"

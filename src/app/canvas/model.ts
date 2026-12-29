@@ -1,3 +1,5 @@
+import type { Qr } from "./qr";
+
 /* Modelo del editor libre: papel, elementos y paleta. Todas las medidas están en mm. */
 
 // Formatos, cada uno en su posición natural: de imprenta (A2–A6), minutas (como las del editor simple, a medida exacta y dos por
@@ -165,7 +167,7 @@ export type RectEl = Base & { type: "rect"; fill: string; radius: number; stroke
 // "radial": opaca en el centro y transparente hacia los bordes
 export type FadeDir = "down" | "up" | "right" | "left" | "radial";
 export type Fade = { dir: FadeDir; from: number };
-export type ImageEl = Base & { type: "image"; src: string; radius?: number; fade?: Fade }; // radius: esquinas redondeadas, en mm
+export type ImageEl = Base & { type: "image"; src: string; radius?: number; fade?: Fade; qr?: Qr }; // radius: esquinas redondeadas, en mm
 // Recta del degradado lineal en una caja w × h: de (x1, y1), opaco, a (x2, y2), transparente
 export function fadeLine(f: Fade, w: number, h: number): [number, number, number, number] {
   const k = f.from;
