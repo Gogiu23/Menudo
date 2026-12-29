@@ -1394,10 +1394,12 @@ export default function CanvasEditor() {
   const addDeco = (p: DecoPick) => add(decoEl(p));
 
   // Código QR: el seleccionado se cambia en su sitio (mismo tamaño y posición); si no hay ninguno, se añade en el centro
-  const saveQr = (qr: Qr, src: string) => {
+  // live: un cambio de estilo, que se ve al momento sin cerrar el panel del móvil
+  const saveQr = (qr: Qr, src: string, live?: boolean) => {
     if (cur?.type === "image" && cur.qr) {
       patch(cur.id, { src, qr });
-      return setMobile("");
+      if (!live) setMobile("");
+      return;
     }
     const size = Math.min(45, w * 0.4, h * 0.4);
     add({ id: uid(), type: "image", src, qr, x: (w - size) / 2, y: (h - size) / 2, width: size, height: size, ...common });
@@ -2193,7 +2195,7 @@ export default function CanvasEditor() {
           {!cur.qr && !isVector(cur) ? <ImageTint key={cur.id} src={cur.src} value={cur.tint} onChange={(tint) => patch(cur.id, { tint })} tr={tr} />
             : selColors.length === 1 ? <ColorRow value={selColors[0]} onChange={(hex) => recolorSel(0, hex)} tr={tr} label={tr("Colore")} />
             : <><Swatches colors={selColors} onChange={recolorSel} tr={tr} /><p className="text-xs text-ink/60">{tr("Tocca un colore per cambiarlo.")}</p></>}
-          {cur.qr && !qrReadable(cur.qr.color) && <p role="alert" className="text-sm text-red-600">{tr("Colore troppo chiaro: i telefoni potrebbero non leggerlo. Scegline uno più scuro.")}</p>}
+          {cur.qr && !qrReadable(cur.qr) && <p role="alert" className="text-sm text-red-600">{tr("Poco contrasto: i telefoni potrebbero non leggerlo. Usa colori scuri su uno sfondo chiaro.")}</p>}
         </Block>
       )}
       {sels.length > 1 && selColors.length > 0 && (

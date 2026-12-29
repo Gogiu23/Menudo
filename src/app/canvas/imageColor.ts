@@ -1,5 +1,5 @@
-import { type El, type Tint, TRANSPARENT } from "./model";
-import { qrSvg, qrUrl } from "./qr";
+import { type El, type Grad, type Tint, TRANSPARENT } from "./model";
+import { qrColors, qrSvg, qrUrl } from "./qr";
 
 /* Cambiar el color de cualquier elemento. Los dibujos en SVG (decoraciones, adornos de las plantillas) tienen cada color por separado;
    las fotos y los PNG se tiñen (ImageEl.tint) sin tocar el original, así que siempre se puede volver atrás. */
@@ -27,7 +27,7 @@ export function colorsOf(e: El): string[] {
 }
 function findColors(e: El): string[] {
   if (e.type === "image") {
-    if (e.qr) return [e.qr.color.toLowerCase()];
+    if (e.qr) return qrColors(e.qr);
     if (e.tint) return [e.tint.color.toLowerCase()];
     return uniq(readSvg(e.src)?.match(HEX) ?? []);
   }
@@ -40,7 +40,8 @@ export function recolor(e: El, from: string, to: string): El {
   const c = <T extends string | undefined>(v: T) => (v?.toLowerCase() === from ? to : v) as T;
   if (e.type === "image") {
     if (e.qr) {
-      const qr = { ...e.qr, color: to };
+      const [q, g] = [e.qr, (v?: Grad) => v && { ...v, to: c(v.to) }];
+      const qr = { ...q, color: c(q.color), grad: g(q.grad), eye: c(q.eye), eyeGrad: g(q.eyeGrad), bg: c(q.bg ?? "#ffffff"), bgGrad: g(q.bgGrad) };
       const svg = qrSvg(qr);
       return svg ? { ...e, qr, src: qrUrl(svg) } : e;
     }

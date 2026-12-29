@@ -158,7 +158,7 @@ export function Seg<T extends string>({ value, options, onChange, label }: { val
 }
 
 // «Tinta unita / Sfumatura»: con sfumatura aparecen el color final y el ángulo. `fill` es el color inicial.
-export function GradientControls({ fill, grad, onChange, tr }: { fill: string; grad?: Grad; onChange: (g: Grad | undefined) => void; tr: Tr }) {
+export function GradientControls({ fill, grad, onChange, tr, opaque }: { fill: string; grad?: Grad; onChange: (g: Grad | undefined) => void; tr: Tr; opaque?: boolean }) {
   const seg = (on: boolean) => `h-8 flex-1 rounded-md px-2 text-[13px] font-semibold ${focus} ${on ? "bg-surface shadow-sm" : "text-ink/70 hover:text-ink"}`;
   return (
     <div className="space-y-3">
@@ -171,10 +171,10 @@ export function GradientControls({ fill, grad, onChange, tr }: { fill: string; g
         <>
           <div className="h-6 rounded-md ring-1 ring-laguna" style={{ background: `linear-gradient(${grad.angle + 90}deg, ${fill} ${Math.round((grad.from ?? 0) * 100)}%, ${gradEnd(fill, grad.to)}), repeating-conic-gradient(#d9dee3 0 25%, #fff 0 50%) 0 0 / 10px 10px` }} />
           <p className="text-xs font-semibold text-ink/70">{tr("Colore finale")}</p>
-          <div role="group" aria-label={tr("Colore finale")} className="flex rounded-lg bg-laguna/25 p-0.5">
+          {!opaque && <div role="group" aria-label={tr("Colore finale")} className="flex rounded-lg bg-laguna/25 p-0.5">
             <button type="button" aria-pressed={grad.to !== TRANSPARENT} className={seg(grad.to !== TRANSPARENT)} onClick={() => grad.to === TRANSPARENT && onChange({ ...grad, to: fill.toLowerCase() === PALETTE[1].hex.toLowerCase() ? PALETTE[0].hex : PALETTE[1].hex })}>{tr("Colore")}</button>
             <button type="button" aria-pressed={grad.to === TRANSPARENT} className={seg(grad.to === TRANSPARENT)} onClick={() => onChange({ ...grad, to: TRANSPARENT })}>{tr("Trasparente")}</button>
-          </div>
+          </div>}
           {grad.to !== TRANSPARENT && <ColorRow value={grad.to} onChange={(to) => onChange({ ...grad, to })} tr={tr} label={tr("Colore finale")} />}
           <label className="flex items-center gap-2 text-[13px] font-semibold">
             {tr("Inizio")}
