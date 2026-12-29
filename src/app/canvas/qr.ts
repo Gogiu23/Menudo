@@ -55,6 +55,8 @@ export const eyePath = (x: number, y: number, e: QrEyes = "square") => {
   const [a, b, c] = e === "circle" ? [3.5, 2.5, 1.5] : e === "rounded" ? [2.2, 1.4, 0.9] : [0, 0, 0];
   return box(x, y, 7, a) + box(x + 1, y + 1, 5, b) + box(x + 2, y + 2, 3, c); // con evenodd: marco hueco y centro
 };
+// Cuadro de alineación (5 × 5, hueco). El hueco va en sentido contrario, así no hace falta evenodd
+const markPath = (x: number, y: number, d: QrDots = "square") => box(x, y, 5, d === "square" ? 0 : 1) + `M${x + 1} ${y + 1}v3h3v-3z` + box(x + 2, y + 2, 1, d === "square" ? 0 : 0.5);
 // Los puntos de una cuadrícula de n × n, desplazados `o`
 export function dotsPath(dark: (x: number, y: number) => boolean, n: number, o: number, style: QrDots = "square") {
   const on = (x: number, y: number) => x >= 0 && y >= 0 && x < n && y < n && dark(x, y);
@@ -64,7 +66,7 @@ export function dotsPath(dark: (x: number, y: number) => boolean, n: number, o: 
       if (!on(x, y)) continue;
       const [X, Y] = [x + o, y + o];
       if (style === "dots") {
-        d += `M${n2(X + 0.04)} ${Y + 0.5}a.46 .46 0 1 1 .92 0a.46 .46 0 1 1 -.92 0z`;
+        d += `M${X} ${Y + 0.5}a.5 .5 0 1 1 1 0a.5 .5 0 1 1 -1 0z`; // se tocan: con hueco entre ellos, algunos lectores fallan
       } else if (style === "rounded") {
         // Solo se redondean las esquinas libres: los puntos vecinos quedan unidos
         const [l, r, u, w] = [on(x - 1, y), on(x + 1, y), on(x, y - 1), on(x, y + 1)];
@@ -74,7 +76,7 @@ export function dotsPath(dark: (x: number, y: number) => boolean, n: number, o: 
       } else {
         let k = 1;
         while (on(x + k, y)) k++; // un tramo por fila: menos peso y sin rendijas
-        d += style === "lines" ? `M${n2(X + 0.42)} ${n2(Y + 0.08)}h${n2(k - 0.84)}a.42 .42 0 0 1 0 .84h${n2(0.84 - k)}a.42 .42 0 0 1 0 -.84z` : `M${X} ${Y}h${k}v1h${-k}z`;
+        d += style === "lines" ? `M${n2(X + 0.45)} ${n2(Y + 0.05)}h${n2(k - 0.9)}a.45 .45 0 0 1 0 .9h${n2(0.9 - k)}a.45 .45 0 0 1 0 -.9z` : `M${X} ${Y}h${k}v1h${-k}z`;
         x += k;
       }
     }
@@ -95,7 +97,15 @@ export function qrSvg(q: Qr): string | null {
   }
   const n = code.getModuleCount();
   const inEye = (x: number, y: number) => (y < 7 && (x < 7 || x >= n - 7)) || (y >= n - 7 && x < 7);
-  const dots = dotsPath((x, y) => !inEye(x, y) && code.isDark(y, x), n, 4, q.dots);
+  // Los cuadros pequeños de alineación (desde la versión 2, cada código tiene al menos uno) van enteros: hechos de puntos sueltos,
+  // muchos lectores no los encuentran
+  const ver = (n - 17) / 4;
+  const k = ver > 1 ? Math.floor(ver / 7) + 2 : 0;
+  const step = k > 2 ? Math.ceil((n - 13) / (k - 1) / 2) * 2 : 0;
+  const at = k ? [6, ...Array.from({ length: k - 1 }, (_, i) => n - 7 - (k - 2 - i) * step)] : [];
+  const marks = at.flatMap((y) => at.filter((x) => !inEye(x, y)).map((x) => [x, y]));
+  const inMark = (x: number, y: number) => marks.some(([a, b]) => Math.abs(a - x) < 3 && Math.abs(b - y) < 3);
+  const dots = dotsPath((x, y) => !inEye(x, y) && !inMark(x, y) && code.isDark(y, x), n, 4, q.dots) + marks.map(([x, y]) => markPath(x + 2, y + 2, q.dots)).join("");
   const eyes = eyePath(4, 4, q.eyes) + eyePath(n - 3, 4, q.eyes) + eyePath(4, n - 3, q.eyes);
   const s = n + 8;
   const px = Math.ceil(1200 / s) * s;
